@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Environment(ShareAppModel.self) private var model
@@ -7,18 +8,14 @@ struct ContentView: View {
     @Environment(\.openSettings) private var openSettings
     @State private var showingStatusOverview = false
     @State private var didApplyInitialViewSelection = false
+    private let statusSelectionID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
 
     var body: some View {
         NavigationSplitView {
             List(selection: selectionBinding) {
                 Section("Übersicht") {
-                    Button {
-                        showingStatusOverview = true
-                        model.selectedRecordID = nil
-                    } label: {
-                        Label("Status", systemImage: "chart.bar.doc.horizontal")
-                    }
-                    .buttonStyle(.plain)
+                    StatusRow()
+                        .tag(statusSelectionID)
                 }
 
                 Section("Verlauf") {
@@ -45,15 +42,19 @@ struct ContentView: View {
             }
             .navigationTitle("sgShare")
             .toolbar {
-                ToolbarItemGroup {
-                    Button("Erstellen") {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("Upload") {
                         openWindow(id: "composer")
                     }
+                    .buttonStyle(.borderedProminent)
 
-                    Button("Abrufen") {
+                    Button("Download") {
                         openWindow(id: "download")
                     }
+                    .buttonStyle(.bordered)
+                }
 
+                ToolbarItemGroup {
                     Button {
                         Task {
                             await model.syncLocalHistoryWithServer()
@@ -121,10 +122,20 @@ struct ContentView: View {
 
     private var selectionBinding: Binding<UUID?> {
         Binding(
-            get: { model.selectedRecordID },
-            set: {
-                showingStatusOverview = false
-                model.selectedRecordID = $0
+            get: {
+                if showingStatusOverview {
+                    return statusSelectionID
+                }
+                return model.selectedRecordID
+            },
+            set: { newValue in
+                if newValue == statusSelectionID {
+                    showingStatusOverview = true
+                    model.selectedRecordID = nil
+                } else {
+                    showingStatusOverview = false
+                    model.selectedRecordID = newValue
+                }
             }
         )
     }
@@ -178,6 +189,30 @@ private struct WelcomeDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct StatusRow: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Status")
+                    .font(.headline)
+                    .lineLimit(1)
+
+                Spacer()
+
+                Image(systemName: "chart.bar.doc.horizontal")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text("Übersicht über lokale Secrets und Statusverteilung")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -299,6 +334,21 @@ private struct RecordDetailView: View {
                                     openWindow(id: "download")
                                 }
                                 .buttonStyle(.borderedProminent)
+                                .disabled(record.status.isDeleted)
+
+                                ShareLink(
+                                    item: shareMessage,
+                                    subject: Text("sgShare: \(record.title)"),
+                                    message: Text("Secret-Link teilen")
+                                ) {
+                                    Label("Teilen", systemImage: "square.and.arrow.up")
+                                }
+                                .disabled(record.status.isDeleted)
+
+                                Button("Export") {
+                                    exportMarkdown()
+                                }
+                                .buttonStyle(.bordered)
 
                                 Button("Secret manuell löschen", role: .destructive) {
                                     isConfirmingRemoteDelete = true
@@ -313,7 +363,7 @@ private struct RecordDetailView: View {
                             }
 
                             if record.status.isDeleted {
-                                inlineNote("Dieses Secret ist bereits gelöscht.")
+                                inlineNote("Dieses Secret ist bereits gelöscht. Abruf und Teilen sind deaktiviert.")
                             }
 
                             if let copyFeedback {
@@ -462,6 +512,71 @@ private struct RecordDetailView: View {
             return "Nicht gesetzt"
         }
         return revealPassword ? password : String(repeating: "•", count: max(8, password.count))
+    }
+
+    private var shareMessage: String {
+        let shareURL = model.routedShareURL(for: record.response).absoluteString
+        let passwordInfo = record.passwordProtected ? "Ja" : "Nein"
+        let oneTimeInfo = record.oneTime ? "Ja" : "Nein"
+        let ttlInfo = formattedTTL(record.ttl)
+
+        return [
+            "# \(record.title)",
+            "",
+            "- Open-Link: \(shareURL)",
+            "- One-Time: \(oneTimeInfo)",
+            "- Passwortschutz: \(passwordInfo)",
+            "- TTL: \(ttlInfo)"
+        ].joined(separator: "\n")
+    }
+
+    private var markdownExport: String {
+        let attachmentLines = record.response.attachments.isEmpty
+            ? ["- none"]
+            : record.response.attachments.map { attachment in
+                let details = attachmentSecondaryText(for: attachment) ?? "no metadata"
+                return "- name: \(attachment.filename ?? "Unnamed attachment") | id: \(attachment.id) | details: \(details)"
+            }
+
+        let historyLines = record.auditHistory.isEmpty
+            ? ["- none"]
+            : record.auditHistory.map { entry in
+                "- type: \(entry.type.displayName) | created_at: \(entry.createdAt.formatted(date: .abbreviated, time: .shortened))"
+            }
+
+        let lines = [
+            "# Secret Detail Export",
+            "",
+            "## Metadata",
+            "- title: \(record.title)",
+            "- status: \(record.status.label)",
+            "- created_at: \(record.createdAt.formatted(date: .abbreviated, time: .shortened))",
+            "- expires_at: \(record.response.expiresAt.formatted(date: .abbreviated, time: .shortened))",
+            "- ttl: \(formattedTTL(record.ttl))",
+            "- one_time: \(record.oneTime ? "true" : "false")",
+            "- password_protected: \(record.passwordProtected ? "true" : "false")",
+            "- file_count: \(record.fileNames.count)",
+            "",
+            "## Links",
+            "- open_link: \(model.routedShareURL(for: record.response).absoluteString)",
+            "- delete_link: \(model.routedDeleteURL(for: record.response).absoluteString)",
+            "",
+            "## Secrets",
+            "- secret_id: \(record.response.id)",
+            "- share_token: \(record.response.shareToken)",
+            "- delete_token: \(record.response.deleteToken)",
+            "- password_saved_locally: \(record.password == nil ? "false" : "true")",
+            "",
+            "## Content",
+            record.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "_empty_" : record.content,
+            "",
+            "## Attachments"
+        ] + attachmentLines + [
+            "",
+            "## History"
+        ] + historyLines
+
+        return lines.joined(separator: "\n")
     }
 
     private func actionRow(title: String, subtitle: String, openURL: URL, copyValue: String, copyMessage: String) -> some View {
@@ -651,6 +766,40 @@ private struct RecordDetailView: View {
                 copyFeedback = nil
             }
         }
+    }
+
+    private func exportMarkdown() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.nameFieldStringValue = exportFileName
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+
+        guard panel.runModal() == .OK, let url = panel.url else {
+            return
+        }
+
+        do {
+            try markdownExport.write(to: url, atomically: true, encoding: .utf8)
+            copyFeedback = "Markdown exportiert nach \(url.lastPathComponent)"
+        } catch {
+            model.presentedError = error.localizedDescription
+        }
+    }
+
+    private var exportFileName: String {
+        let sanitized = record.title
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+        let base = sanitized.isEmpty ? record.response.id : sanitized
+        return "\(base).md"
+    }
+
+    private func formattedTTL(_ ttl: Int) -> String {
+        if let preset = TTLPreset.allCases.first(where: { $0.seconds == ttl }) {
+            return preset.label
+        }
+        return "\(ttl)s"
     }
 }
 
