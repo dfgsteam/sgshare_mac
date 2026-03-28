@@ -6,6 +6,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @State private var showingStatusOverview = false
+    @State private var didApplyInitialViewSelection = false
 
     var body: some View {
         NavigationSplitView {
@@ -91,6 +92,11 @@ struct ContentView: View {
         }
         .task {
             await model.load()
+
+            guard !didApplyInitialViewSelection else { return }
+            didApplyInitialViewSelection = true
+            showingStatusOverview = true
+            model.selectedRecordID = nil
         }
         .onChange(of: model.selectedRecordID) {
             if model.selectedRecordID != nil {
@@ -193,6 +199,7 @@ private struct RecordRow: View {
             }
 
             HStack(spacing: 8) {
+                statusTag(record.status)
                 rowTag(formattedTTL(record.ttl))
 
                 if record.passwordProtected {
@@ -220,6 +227,26 @@ private struct RecordRow: View {
             .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
     }
 
+    private func statusTag(_ status: ShareRecordStatus) -> some View {
+        Text(status.label)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .foregroundStyle(statusColor(status))
+            .background(statusColor(status).opacity(0.16), in: Capsule())
+    }
+
+    private func statusColor(_ status: ShareRecordStatus) -> Color {
+        switch status {
+        case .created:
+            .green
+        case .revealed, .downloaded:
+            .orange
+        case .deletedManual, .deletedOneTime, .deletedExpired:
+            .red
+        }
+    }
+
     private func formattedTTL(_ ttl: Int) -> String {
         if let preset = TTLPreset.allCases.first(where: { $0.seconds == ttl }) {
             return preset.label
@@ -242,166 +269,145 @@ private struct RecordDetailView: View {
     @State private var isConfirmingRemoteDelete = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 24) {
             OverviewCard(record: record)
 
-            GroupBox("Text") {
-                if record.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text("Für dieses Secret wurde kein Text gespeichert.")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    MarkdownTextView(markdown: record.content)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
+            HStack(alignment: .top, spacing: 20) {
+                VStack(alignment: .leading, spacing: 20) {
+                    DetailCard("Aktionen", systemImage: "bolt.horizontal.circle") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            actionRow(
+                                title: "Share-Link",
+                                subtitle: model.routedShareURL(for: record.response).absoluteString,
+                                openURL: model.routedShareURL(for: record.response),
+                                copyValue: model.routedShareURL(for: record.response).absoluteString,
+                                copyMessage: "Share-Link kopiert"
+                            )
+                            actionRow(
+                                title: "Delete-Link",
+                                subtitle: model.routedDeleteURL(for: record.response).absoluteString,
+                                openURL: model.routedDeleteURL(for: record.response),
+                                copyValue: model.routedDeleteURL(for: record.response).absoluteString,
+                                copyMessage: "Delete-Link kopiert"
+                            )
 
-            GroupBox("Aktionen") {
-                VStack(alignment: .leading, spacing: 12) {
-                    linkActionRow(
-                        "Share-Link",
-                        url: model.routedShareURL(for: record.response),
-                        copyMessage: "Share-Link kopiert"
-                    )
-                    linkActionRow(
-                        "Delete-Link",
-                        url: model.routedDeleteURL(for: record.response),
-                        copyMessage: "Delete-Link kopiert"
-                    )
+                            Divider()
 
-                    HStack(spacing: 12) {
-                        Button("Abruf vorbereiten") {
-                            model.prepareDownloadDraft(from: record.response)
-                            openWindow(id: "download")
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button("Secret manuell löschen", role: .destructive) {
-                            isConfirmingRemoteDelete = true
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(model.apiKey.isEmpty || model.isDeletingSecret || record.status.isDeleted)
-
-                        if model.isDeletingSecret {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                    }
-
-                    if record.status.isDeleted {
-                        Text("Dieses Secret ist bereits gelöscht.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if let copyFeedback {
-                        Text(copyFeedback)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            GroupBox("Schlüssel") {
-                VStack(alignment: .leading, spacing: 12) {
-                    tokenRow(
-                        "Secret-ID",
-                        value: record.response.id,
-                        isRevealed: revealSecretID,
-                        onToggleReveal: { revealSecretID.toggle() },
-                        onCopy: { copyWithFeedback(record.response.id, message: "Secret-ID kopiert") }
-                    )
-                    tokenRow(
-                        "Share-Token",
-                        value: record.response.shareToken,
-                        isRevealed: revealShareToken,
-                        onToggleReveal: { revealShareToken.toggle() },
-                        onCopy: { copyWithFeedback(record.response.shareToken, message: "Share-Token kopiert") }
-                    )
-                    tokenRow(
-                        "Delete-Token",
-                        value: record.response.deleteToken,
-                        isRevealed: revealDeleteToken,
-                        onToggleReveal: { revealDeleteToken.toggle() },
-                        onCopy: { copyWithFeedback(record.response.deleteToken, message: "Delete-Token kopiert") }
-                    )
-                    passwordRow
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            GroupBox("Anhänge") {
-                if record.response.attachments.isEmpty {
-                    Text("Keine Attachment-Metadaten vom Server zurückgegeben.")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(record.response.attachments) { attachment in
-                            HStack(alignment: .top, spacing: 10) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(attachment.filename ?? "Unbenanntes Attachment")
-                                        .font(.headline)
-                                        .lineLimit(1)
-
-                                    if let secondary = attachmentSecondaryText(for: attachment) {
-                                        Text(secondary)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
+                            HStack(spacing: 12) {
+                                Button("Abruf vorbereiten") {
+                                    model.prepareDownloadDraft(from: record.response)
+                                    openWindow(id: "download")
                                 }
+                                .buttonStyle(.borderedProminent)
 
-                                Spacer()
-
-                                Button {
-                                    presentedAttachmentInfoID = attachment.id
-                                } label: {
-                                    Image(systemName: "info.circle")
+                                Button("Secret manuell löschen", role: .destructive) {
+                                    isConfirmingRemoteDelete = true
                                 }
                                 .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .help("ID und SHA anzeigen")
-                                .popover(isPresented: attachmentInfoBinding(for: attachment.id), arrowEdge: .top) {
-                                    attachmentInfoPopover(for: attachment)
+                                .disabled(model.apiKey.isEmpty || model.isDeletingSecret || record.status.isDeleted)
+
+                                if model.isDeletingSecret {
+                                    ProgressView()
+                                        .controlSize(.small)
                                 }
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
 
-            GroupBox("History") {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Button("History nachladen") {
-                            Task {
-                                await model.refreshRemoteHistory(secretId: record.response.id)
+                            if record.status.isDeleted {
+                                inlineNote("Dieses Secret ist bereits gelöscht.")
+                            }
+
+                            if let copyFeedback {
+                                inlineNote(copyFeedback)
                             }
                         }
-                        .buttonStyle(.bordered)
-                        .disabled(model.apiKey.isEmpty || model.isLoadingHistory || record.status.isDeleted)
+                    }
 
-                        if model.isLoadingHistory {
-                            ProgressView()
-                                .controlSize(.small)
+                    DetailCard("Inhalt", systemImage: "text.alignleft") {
+                        if record.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text("Für dieses Secret wurde kein Text gespeichert.")
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            MarkdownTextView(markdown: record.content)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }
 
-                    if record.auditHistory.isEmpty {
-                        Text("Noch keine nachgeladene History für dieses Secret gespeichert.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(record.auditHistory) { entry in
-                            AuditEntryRow(entry: entry)
+                    DetailCard("Aktivität", systemImage: "clock.arrow.circlepath") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Button("History nachladen") {
+                                    Task {
+                                        await model.refreshRemoteHistory(secretId: record.response.id)
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(model.apiKey.isEmpty || model.isLoadingHistory || record.status.isDeleted)
+
+                                if model.isLoadingHistory {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                }
+                            }
+
+                            if record.auditHistory.isEmpty {
+                                Text("Noch keine nachgeladene History für dieses Secret gespeichert.")
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(record.auditHistory) { entry in
+                                    AuditEntryRow(entry: entry)
+                                }
+                            }
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 20) {
+                    DetailCard("Schlüssel", systemImage: "key.horizontal") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            tokenRow(
+                                "Secret-ID",
+                                value: record.response.id,
+                                isRevealed: revealSecretID,
+                                onToggleReveal: { revealSecretID.toggle() },
+                                onCopy: { copyWithFeedback(record.response.id, message: "Secret-ID kopiert") }
+                            )
+                            tokenRow(
+                                "Share-Token",
+                                value: record.response.shareToken,
+                                isRevealed: revealShareToken,
+                                onToggleReveal: { revealShareToken.toggle() },
+                                onCopy: { copyWithFeedback(record.response.shareToken, message: "Share-Token kopiert") }
+                            )
+                            tokenRow(
+                                "Delete-Token",
+                                value: record.response.deleteToken,
+                                isRevealed: revealDeleteToken,
+                                onToggleReveal: { revealDeleteToken.toggle() },
+                                onCopy: { copyWithFeedback(record.response.deleteToken, message: "Delete-Token kopiert") }
+                            )
+                            passwordRow
+                        }
+                    }
+
+                    DetailCard("Anhänge", systemImage: "paperclip") {
+                        if record.response.attachments.isEmpty {
+                            Text("Keine Attachment-Metadaten vom Server zurückgegeben.")
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(record.response.attachments) { attachment in
+                                    attachmentRow(attachment)
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(width: 320)
             }
         }
         .confirmationDialog(
@@ -458,20 +464,29 @@ private struct RecordDetailView: View {
         return revealPassword ? password : String(repeating: "•", count: max(8, password.count))
     }
 
-    private func linkActionRow(_ title: String, url: URL, copyMessage: String) -> some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
-            Button("Öffnen") {
-                NSWorkspace.shared.open(url)
+    private func actionRow(title: String, subtitle: String, openURL: URL, copyValue: String, copyMessage: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
             }
-            .buttonStyle(.bordered)
 
-            copyButton {
-                copyWithFeedback(url.absoluteString, message: copyMessage)
+            Spacer(minLength: 12)
+
+            HStack(spacing: 8) {
+                Button("Öffnen") {
+                    NSWorkspace.shared.open(openURL)
+                }
+                .buttonStyle(.bordered)
+
+                copyButton {
+                    copyWithFeedback(copyValue, message: copyMessage)
+                }
             }
         }
     }
@@ -508,6 +523,48 @@ private struct RecordDetailView: View {
                 presentedAttachmentInfoID = newValue ? attachmentID : nil
             }
         )
+    }
+
+    private func attachmentRow(_ attachment: AttachmentMetadata) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "doc")
+                .foregroundStyle(.secondary)
+                .frame(width: 16, height: 16)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(attachment.filename ?? "Unbenanntes Attachment")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(2)
+
+                if let secondary = attachmentSecondaryText(for: attachment) {
+                    Text(secondary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer()
+
+            Button {
+                presentedAttachmentInfoID = attachment.id
+            } label: {
+                Image(systemName: "info.circle")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("ID und SHA anzeigen")
+            .popover(isPresented: attachmentInfoBinding(for: attachment.id), arrowEdge: .top) {
+                attachmentInfoPopover(for: attachment)
+            }
+        }
+        .padding(12)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func inlineNote(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 
     private func attachmentInfoPopover(for attachment: AttachmentMetadata) -> some View {
@@ -601,13 +658,30 @@ private struct AuditEntryRow: View {
     let entry: AuditLogEntry
 
     var body: some View {
-        HStack {
-            Text(entry.type.displayName)
-                .font(.subheadline.weight(.medium))
-            Spacer()
-            Text(entry.createdAt.formatted(date: .numeric, time: .shortened))
-                .font(.caption)
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbolName)
                 .foregroundStyle(.secondary)
+                .frame(width: 16, height: 16)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.type.displayName)
+                    .font(.subheadline.weight(.medium))
+                Text(entry.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var symbolName: String {
+        switch entry.type {
+        case .create: "plus.circle"
+        case .reveal: "eye"
+        case .delete: "trash"
+        case .download: "arrow.down.circle"
         }
     }
 }
@@ -616,26 +690,50 @@ private struct OverviewCard: View {
     let record: ShareRecord
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(record.title)
-                .font(.title2.bold())
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(record.title)
+                        .font(.largeTitle.weight(.semibold))
 
-            HStack(spacing: 12) {
-                metric("Erstellt", record.createdAt.formatted(date: .abbreviated, time: .shortened))
-                metric("Ablauf", record.response.expiresAt.formatted(date: .abbreviated, time: .shortened))
-                metric("TTL", formattedTTL(record.ttl))
+                    HStack(spacing: 8) {
+                        statusBadge
+                        summaryPill(text: formattedTTL(record.ttl), systemImage: "timer")
+                        if record.passwordProtected {
+                            summaryPill(text: "Passwort", systemImage: "key")
+                        }
+                        if !record.fileNames.isEmpty {
+                            summaryPill(text: "\(record.fileNames.count) Dateien", systemImage: "paperclip")
+                        }
+                    }
+                }
+
+                Spacer()
             }
 
-            HStack(spacing: 12) {
+            LazyVGrid(
+                columns: [
+                    GridItem(.adaptive(minimum: 140, maximum: 240), spacing: 12, alignment: .top)
+                ],
+                alignment: .leading,
+                spacing: 12
+            ) {
+                metric("Erstellt", record.createdAt.formatted(date: .abbreviated, time: .shortened))
+                metric("Ablauf", record.response.expiresAt.formatted(date: .abbreviated, time: .shortened))
                 metric("Text", record.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Nein" : "Ja")
-                metric("Dateien", "\(record.fileNames.count)")
-                metric("Passwort", record.passwordProtected ? "Ja" : "Nein")
                 metric("One-Time", record.oneTime ? "Ja" : "Nein")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(22)
+        .background(
+            LinearGradient(
+                colors: [Color.accentColor.opacity(0.14), Color.accentColor.opacity(0.05)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
@@ -647,6 +745,25 @@ private struct OverviewCard: View {
                 .font(.body.weight(.medium))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.white.opacity(0.4), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var statusBadge: some View {
+        Text(record.status.label)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .foregroundStyle(record.status.accentColor)
+            .background(record.status.accentColor.opacity(0.15), in: Capsule())
+    }
+
+    private func summaryPill(text: String, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .font(.caption)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
     }
 
     private func formattedTTL(_ ttl: Int) -> String {
@@ -654,6 +771,34 @@ private struct OverviewCard: View {
             return preset.label
         }
         return "\(ttl)s"
+    }
+}
+
+private struct DetailCard<Content: View>: View {
+    let title: String
+    let systemImage: String
+    let content: Content
+
+    init(_ title: String, systemImage: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.systemImage = systemImage
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(title, systemImage: systemImage)
+                .font(.headline)
+
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(18)
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.4), lineWidth: 1)
+        )
     }
 }
 
@@ -672,6 +817,19 @@ private struct MarkdownTextView: View {
             Text(markdown)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
+        }
+    }
+}
+
+private extension ShareRecordStatus {
+    var accentColor: Color {
+        switch self {
+        case .created:
+            .green
+        case .revealed, .downloaded:
+            .orange
+        case .deletedManual, .deletedOneTime, .deletedExpired:
+            .red
         }
     }
 }

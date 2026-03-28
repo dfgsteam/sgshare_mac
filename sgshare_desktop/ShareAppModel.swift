@@ -105,6 +105,19 @@ final class ShareAppModel {
         records.filter { $0.status.isDeleted }.count
     }
 
+    var openedRecordCount: Int {
+        records.filter { record in
+            if record.status == .revealed || record.status == .downloaded || record.status == .deletedOneTime {
+                return true
+            }
+            return record.auditHistory.contains(where: { $0.type == .reveal })
+        }.count
+    }
+
+    var expiredRecordCount: Int {
+        records.filter { $0.status == .deletedExpired }.count
+    }
+
     var historyStorageSummary: String {
         csvURL.path()
     }

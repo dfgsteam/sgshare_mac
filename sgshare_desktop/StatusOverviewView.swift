@@ -7,22 +7,27 @@ struct StatusOverviewView: View {
     private let columns = [
         GridItem(.adaptive(minimum: 190, maximum: 280), spacing: 14, alignment: .top)
     ]
+    private let openStatuses: [ShareRecordStatus] = [.created, .revealed, .downloaded]
+    private let closedStatuses: [ShareRecordStatus] = [.deletedManual, .deletedOneTime, .deletedExpired]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 headerCard
 
-                LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(ShareRecordStatus.allCases) { status in
-                        statusCard(for: status)
+                GroupBox("Unterbereiche: Offen") {
+                    LazyVGrid(columns: columns, spacing: 14) {
+                        ForEach(openStatuses) { status in
+                            statusCard(for: status)
+                        }
                     }
+                    .padding(.top, 4)
                 }
 
-                GroupBox("Verteilung") {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(ShareRecordStatus.allCases) { status in
-                            distributionRow(for: status)
+                GroupBox("Unterbereiche: Nicht mehr offen") {
+                    LazyVGrid(columns: columns, spacing: 14) {
+                        ForEach(closedStatuses) { status in
+                            statusCard(for: status)
                         }
                     }
                     .padding(.top, 4)
@@ -55,8 +60,13 @@ struct StatusOverviewView: View {
 
                 HStack(spacing: 12) {
                     summaryMetric("Gesamt", value: "\(model.records.count)")
-                    summaryMetric("Aktiv", value: "\(model.activeRecordCount)")
-                    summaryMetric("Gelöscht", value: "\(model.deletedRecordCount)")
+                    summaryMetric("Offen", value: "\(model.activeRecordCount)")
+                    summaryMetric("Nicht mehr offen", value: "\(model.deletedRecordCount)")
+                }
+
+                HStack(spacing: 12) {
+                    summaryMetric("Geöffnet", value: "\(model.openedRecordCount)")
+                    summaryMetric("Verfallen", value: "\(model.expiredRecordCount)")
                 }
 
                 HStack(spacing: 10) {
@@ -128,24 +138,6 @@ struct StatusOverviewView: View {
         )
     }
 
-    private func distributionRow(for status: ShareRecordStatus) -> some View {
-        let count = model.statusCounts[status, default: 0]
-        let total = max(model.records.count, 1)
-        let fraction = Double(count) / Double(total)
-
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Label(status.label, systemImage: status.symbol)
-                    .foregroundStyle(status.accent)
-                Spacer()
-                Text("\(count)")
-                    .font(.subheadline.weight(.semibold))
-            }
-
-            ProgressView(value: fraction)
-                .tint(status.accent)
-        }
-    }
 }
 
 private extension ShareRecordStatus {
