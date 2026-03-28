@@ -37,7 +37,7 @@ struct sgshare_desktopTests {
         let response = try decoder.decode(SecretResponse.self, from: Data(payload.utf8))
 
         #expect(response.shareURL.absoluteString.contains("/s/"))
-        #expect(response.deleteURL.absoluteString.contains("/d/"))
+        #expect(response.deleteURL?.absoluteString.contains("/d/") == true)
     }
 
     @Test func ttlPresetMapsToExpectedSeconds() async throws {
@@ -123,8 +123,8 @@ struct sgshare_desktopTests {
             shareToken: "shareToken",
             deleteToken: "deleteToken",
             shareURL: URL(string: "https://share.sgalinski.de/s/\(secretId).shareToken")!,
-            deleteURL: URL(string: "https://share.sgalinski.de/d/\(secretId).deleteToken")!,
-            expiresAt: Date(timeIntervalSince1970: 1_000),
+            deleteURL: URL(string: "https://share.sgalinski.de/d/\(secretId).deleteToken"),
+            expiresAt: Date().addingTimeInterval(3_600),
             contentSHA512: nil,
             combinedSHA512: nil,
             attachmentCount: 0,

@@ -186,10 +186,14 @@ struct ShareRecord: Identifiable, Codable, Equatable {
         ttl = try container.decode(Int.self, forKey: .ttl)
         oneTime = try container.decode(Bool.self, forKey: .oneTime)
         passwordProtected = try container.decode(Bool.self, forKey: .passwordProtected)
-        password = try container.decodeIfPresent(String.self, forKey: .password)
+        password = nil
         fileNames = try container.decodeIfPresent([String].self, forKey: .fileNames) ?? []
         createdAt = try container.decode(Date.self, forKey: .createdAt)
-        response = try container.decode(SecretResponse.self, forKey: .response)
+        if let persistedResponse = try? container.decode(PersistedSecretResponse.self, forKey: .response) {
+            response = persistedResponse.secretResponse
+        } else {
+            response = try container.decode(SecretResponse.self, forKey: .response)
+        }
         auditHistory = try container.decodeIfPresent([AuditLogEntry].self, forKey: .auditHistory) ?? []
     }
 
@@ -203,10 +207,10 @@ struct ShareRecord: Identifiable, Codable, Equatable {
         try container.encode(ttl, forKey: .ttl)
         try container.encode(oneTime, forKey: .oneTime)
         try container.encode(passwordProtected, forKey: .passwordProtected)
-        try container.encodeIfPresent(password, forKey: .password)
+        try container.encodeNil(forKey: .password)
         try container.encode(fileNames, forKey: .fileNames)
         try container.encode(createdAt, forKey: .createdAt)
-        try container.encode(response, forKey: .response)
+        try container.encode(PersistedSecretResponse(secretResponse: response), forKey: .response)
         try container.encode(auditHistory, forKey: .auditHistory)
     }
 
@@ -264,7 +268,14 @@ enum ShareRecordStatus: String, Equatable, CaseIterable, Identifiable {
 extension ShareRecord {
     var status: ShareRecordStatus {
         guard let latestEntry = auditHistory.max(by: { $0.createdAt < $1.createdAt }) else {
+            if response.expiresAt < Date() {
+                return .deletedExpired
+            }
             return .created
+        }
+
+        if latestEntry.type != .delete, response.expiresAt < Date() {
+            return .deletedExpired
         }
 
         switch latestEntry.type {
@@ -291,9 +302,9 @@ extension ShareRecord {
 struct SecretResponse: Codable, Equatable {
     let id: String
     let shareToken: String
-    let deleteToken: String
+    let deleteToken: String?
     let shareURL: URL
-    let deleteURL: URL
+    let deleteURL: URL?
     let expiresAt: Date
     let contentSHA512: String?
     let combinedSHA512: String?
@@ -436,6 +447,47 @@ struct APIProblemResponse: Codable {
 
     var displayMessage: String {
         message ?? detail ?? title ?? "Unbekannter API-Fehler"
+    }
+}
+
+private struct PersistedSecretResponse: Codable {
+    let id: String
+    let shareToken: String
+    let deleteToken: String?
+    let shareURL: URL
+    let deleteURL: URL?
+    let expiresAt: Date
+    let contentSHA512: String?
+    let combinedSHA512: String?
+    let attachmentCount: Int
+    let attachments: [AttachmentMetadata]
+
+    init(secretResponse: SecretResponse) {
+        id = secretResponse.id
+        shareToken = secretResponse.shareToken
+        deleteToken = secretResponse.deleteToken
+        shareURL = secretResponse.shareURL
+        deleteURL = secretResponse.deleteURL
+        expiresAt = secretResponse.expiresAt
+        contentSHA512 = secretResponse.contentSHA512
+        combinedSHA512 = secretResponse.combinedSHA512
+        attachmentCount = secretResponse.attachmentCount
+        attachments = secretResponse.attachments
+    }
+
+    var secretResponse: SecretResponse {
+        SecretResponse(
+            id: id,
+            shareToken: shareToken,
+            deleteToken: deleteToken,
+            shareURL: shareURL,
+            deleteURL: deleteURL,
+            expiresAt: expiresAt,
+            contentSHA512: contentSHA512,
+            combinedSHA512: combinedSHA512,
+            attachmentCount: attachmentCount,
+            attachments: attachments
+        )
     }
 }
 

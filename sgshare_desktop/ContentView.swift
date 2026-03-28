@@ -350,7 +350,7 @@ private struct RecordDetailView: View {
                                     isConfirmingRemoteDelete = true
                                 }
                                 .buttonStyle(.bordered)
-                                .disabled(model.apiKey.isEmpty || model.isDeletingSecret || record.status.isDeleted)
+                                .disabled(model.apiKey.isEmpty || model.isDeletingSecret || record.status.isDeleted || !canDeleteInCurrentSession)
 
                                 if model.isDeletingSecret {
                                     ProgressView()
@@ -360,6 +360,8 @@ private struct RecordDetailView: View {
 
                             if record.status.isDeleted {
                                 inlineNote("Dieses Secret ist bereits gelöscht. Abruf und Teilen sind deaktiviert.")
+                            } else if !canDeleteInCurrentSession {
+                                inlineNote("Für dieses Secret ist lokal kein Delete-Token verfügbar.")
                             }
 
                             if let copyFeedback {
@@ -428,13 +430,24 @@ private struct RecordDetailView: View {
                                 onToggleReveal: { revealShareToken.toggle() },
                                 onCopy: { copyWithFeedback(record.response.shareToken, message: "Share-Token kopiert") }
                             )
-                            tokenRow(
-                                "Delete-Token",
-                                value: record.response.deleteToken,
-                                isRevealed: revealDeleteToken,
-                                onToggleReveal: { revealDeleteToken.toggle() },
-                                onCopy: { copyWithFeedback(record.response.deleteToken, message: "Delete-Token kopiert") }
-                            )
+                            if let deleteToken = record.response.deleteToken, !deleteToken.isEmpty {
+                                tokenRow(
+                                    "Delete-Token",
+                                    value: deleteToken,
+                                    isRevealed: revealDeleteToken,
+                                    onToggleReveal: { revealDeleteToken.toggle() },
+                                    onCopy: { copyWithFeedback(deleteToken, message: "Delete-Token kopiert") }
+                                )
+                            } else {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Delete-Token")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text("Für diesen Eintrag aktuell nicht verfügbar.")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                             passwordRow
                         }
                     }
@@ -539,6 +552,13 @@ private struct RecordDetailView: View {
         ].joined(separator: "\n")
     }
 
+    private var canDeleteInCurrentSession: Bool {
+        if let deleteToken = record.response.deleteToken {
+            return !deleteToken.isEmpty
+        }
+        return false
+    }
+
     private var markdownExport: String {
         let attachmentLines = record.response.attachments.isEmpty
             ? ["- none"]
@@ -565,16 +585,18 @@ private struct RecordDetailView: View {
             "- one_time: \(record.oneTime ? "true" : "false")",
             "- password_protected: \(record.passwordProtected ? "true" : "false")",
             "- file_count: \(record.fileNames.count)",
+            "- secret_id: \(record.response.id)",
+            "- share_available: true",
+            "- destructive_credentials_persisted: \(record.response.deleteToken == nil ? "false" : "true")",
+            "- password_persisted_locally: \(record.password == nil ? "false" : "true")",
             "",
             "## Links",
             "- open_link: \(model.routedShareURL(for: record.response).absoluteString)",
-            "- delete_link: \(model.routedDeleteURL(for: record.response).absoluteString)",
+            "- delete_link: \(record.response.deleteURL == nil ? "_unavailable_" : model.routedDeleteURL(for: record.response).absoluteString)",
             "",
             "## Secrets",
-            "- secret_id: \(record.response.id)",
             "- share_token: \(record.response.shareToken)",
-            "- delete_token: \(record.response.deleteToken)",
-            "- password_saved_locally: \(record.password == nil ? "false" : "true")",
+            "- delete_token: \(record.response.deleteToken ?? "_unavailable_")",
             "",
             "## Content",
             record.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "_empty_" : record.content,
