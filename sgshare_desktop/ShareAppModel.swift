@@ -1,0 +1,384 @@
+import AppKit
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class ShareAppModel {
+    var apiKey: String
+    var apiRootURLString: String
+    var publicBaseURLString: String
+    var profileName: String
+    var profileEmail: String
+    var draft = ShareDraft()
+    var downloadDraft = SecretDownloadDraft()
+    var records: [ShareRecord] = []
+    var remoteHistory: [AuditLogEntry] = []
+    var selectedRecordID: UUID?
+    var isUploading = false
+    var isLoadingHistory = false
+    var isDownloadingSecret = false
+    var isTestingConnection = false
+    var lastUploadSummary = ""
+    var lastDownloadSummary = ""
+    var connectionTestSummary = ""
+    var presentedError: String?
+
+    private let apiClient = ShareAPIClient()
+    private let storageURL: URL
+    private var hasLoaded = false
+
+    init() {
+        self.apiKey = UserDefaults.standard.string(forKey: Self.apiKeyDefaultsKey) ?? ""
+        self.apiRootURLString = UserDefaults.standard.string(forKey: Self.apiRootURLDefaultsKey) ?? "https://share.sgalinski.de/api"
+        self.publicBaseURLString = UserDefaults.standard.string(forKey: Self.publicBaseURLDefaultsKey) ?? "https://share.sgalinski.de"
+        self.profileName = UserDefaults.standard.string(forKey: Self.profileNameDefaultsKey) ?? "Julius Hunold"
+        self.profileEmail = UserDefaults.standard.string(forKey: Self.profileEmailDefaultsKey) ?? "hunold24.de"
+
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let directory = appSupport.appending(path: "sgshare_desktop", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        self.storageURL = directory.appending(path: "history.json")
+    }
+
+    var selectedRecord: ShareRecord? {
+        guard let selectedRecordID else { return records.first }
+        return records.first(where: { $0.id == selectedRecordID })
+    }
+
+    var canUploadDraft: Bool {
+        !isUploading && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.hasPayload
+    }
+
+    var canDownloadSecret: Bool {
+        !isDownloadingSecret && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && downloadDraft.isReady
+    }
+
+    var apiRootURL: URL? {
+        normalizedURL(from: apiRootURLString)
+    }
+
+    var publicBaseURL: URL? {
+        normalizedURL(from: publicBaseURLString)
+    }
+
+    var resolvedUploadEndpoint: URL {
+        resolvedAPIEndpoint(path: "secrets/create-upload")
+    }
+
+    var resolvedHistoryEndpoint: URL {
+        resolvedAPIEndpoint(path: "history")
+    }
+
+    func load() async {
+        guard !hasLoaded else { return }
+        hasLoaded = true
+
+        do {
+            records = try loadRecordsFromDisk()
+            selectedRecordID = records.first?.id
+        } catch {
+            presentedError = error.localizedDescription
+        }
+
+        if !apiKey.isEmpty {
+            await refreshRemoteHistory()
+        }
+    }
+
+    func updateAPIKey(_ key: String) {
+        apiKey = key
+        UserDefaults.standard.set(key, forKey: Self.apiKeyDefaultsKey)
+    }
+
+    func updateAPIRootURL(_ value: String) {
+        apiRootURLString = value
+        UserDefaults.standard.set(value, forKey: Self.apiRootURLDefaultsKey)
+    }
+
+    func updatePublicBaseURL(_ value: String) {
+        publicBaseURLString = value
+        UserDefaults.standard.set(value, forKey: Self.publicBaseURLDefaultsKey)
+    }
+
+    func updateProfileName(_ value: String) {
+        profileName = value
+        UserDefaults.standard.set(value, forKey: Self.profileNameDefaultsKey)
+    }
+
+    func updateProfileEmail(_ value: String) {
+        profileEmail = value
+        UserDefaults.standard.set(value, forKey: Self.profileEmailDefaultsKey)
+    }
+
+    func addDraftFiles(_ urls: [URL]) {
+        draft.selectedFiles.append(contentsOf: urls.filter { !draft.selectedFiles.contains($0) })
+    }
+
+    func removeDraftFile(_ url: URL) {
+        draft.selectedFiles.removeAll { $0 == url }
+    }
+
+    func clearDraft() {
+        draft = ShareDraft(ttlPreset: draft.ttlPreset)
+    }
+
+    func clearDownloadDraft() {
+        downloadDraft = SecretDownloadDraft()
+    }
+
+    func prepareDownloadDraft(from response: SecretResponse) {
+        downloadDraft.secretId = response.id
+        downloadDraft.token = response.shareToken
+        downloadDraft.password = ""
+    }
+
+    func uploadDraft() async {
+        do {
+            try validateDraft()
+            guard let apiRootURL else {
+                throw ShareClientError.validation("Bitte eine gültige API-URL angeben.")
+            }
+
+            isUploading = true
+            defer { isUploading = false }
+
+            let response = try await apiClient.uploadSecret(apiKey: apiKey, apiRootURL: apiRootURL, draft: draft)
+            try persistUploadResponse(response, sourceDraft: draft)
+            lastUploadSummary = routedShareURL(for: response).absoluteString
+            draft = ShareDraft()
+            await refreshRemoteHistory(secretId: response.id)
+        } catch {
+            isUploading = false
+            presentedError = error.localizedDescription
+        }
+    }
+
+    func quickShareDroppedFiles(_ urls: [URL]) {
+        Task {
+            let uniqueURLs = urls.filter { $0.isFileURL }
+            guard !uniqueURLs.isEmpty else { return }
+
+            let previousDraft = draft
+            draft = ShareDraft(
+                title: "",
+                content: "",
+                ttlPreset: previousDraft.ttlPreset,
+                oneTime: false,
+                password: "",
+                selectedFiles: uniqueURLs
+            )
+
+            await uploadDraft()
+        }
+    }
+
+    func refreshRemoteHistory(secretId: String? = nil) async {
+        do {
+            guard !apiKey.isEmpty else { return }
+            guard let apiRootURL else {
+                throw ShareClientError.validation("Bitte eine gültige API-URL angeben.")
+            }
+
+            isLoadingHistory = true
+            defer { isLoadingHistory = false }
+
+            remoteHistory = try await apiClient.loadHistory(apiKey: apiKey, apiRootURL: apiRootURL, secretId: secretId)
+        } catch {
+            isLoadingHistory = false
+            presentedError = error.localizedDescription
+        }
+    }
+
+    func testConnection() async {
+        do {
+            guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ShareClientError.validation("Bitte zuerst einen API-Key eintragen.")
+            }
+            guard let apiRootURL else {
+                throw ShareClientError.validation("Bitte eine gültige API-URL angeben.")
+            }
+
+            isTestingConnection = true
+            defer { isTestingConnection = false }
+
+            try await apiClient.testConnection(apiKey: apiKey, apiRootURL: apiRootURL)
+            connectionTestSummary = "Verbindung erfolgreich: \(resolvedHistoryEndpoint.absoluteString)"
+        } catch {
+            isTestingConnection = false
+            connectionTestSummary = "Fehlgeschlagen: \(resolvedHistoryEndpoint.absoluteString)"
+            presentedError = error.localizedDescription
+        }
+    }
+
+    func downloadSecretBundle() async {
+        do {
+            guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ShareClientError.validation("Bitte zuerst einen API-Key eintragen.")
+            }
+
+            guard let apiRootURL else {
+                throw ShareClientError.validation("Bitte eine gültige API-URL angeben.")
+            }
+
+            guard !downloadDraft.trimmedSecretId.isEmpty, !downloadDraft.trimmedToken.isEmpty else {
+                throw ShareClientError.validation("Secret-ID und Share-Token sind erforderlich.")
+            }
+
+            let targetDirectory = try chooseTargetDirectory()
+
+            isDownloadingSecret = true
+            defer { isDownloadingSecret = false }
+
+            let revealed = try await apiClient.revealSecret(apiKey: apiKey, apiRootURL: apiRootURL, draft: downloadDraft)
+            let baseName = "secret-\(downloadDraft.trimmedSecretId)"
+
+            if !revealed.content.isEmpty {
+                let textURL = targetDirectory.appending(path: "\(baseName).txt")
+                try revealed.content.write(to: textURL, atomically: true, encoding: .utf8)
+            }
+
+            if !revealed.attachments.isEmpty {
+                let zipData = try await apiClient.downloadAttachmentZIP(apiKey: apiKey, apiRootURL: apiRootURL, draft: downloadDraft)
+                let zipURL = targetDirectory.appending(path: "\(baseName).zip")
+                try zipData.write(to: zipURL, options: .atomic)
+            }
+
+            lastDownloadSummary = targetDirectory.path()
+        } catch {
+            isDownloadingSecret = false
+            presentedError = error.localizedDescription
+        }
+    }
+
+    func routedShareURL(for response: SecretResponse) -> URL {
+        routedURL(from: response.shareURL)
+    }
+
+    func routedDeleteURL(for response: SecretResponse) -> URL {
+        routedURL(from: response.deleteURL)
+    }
+
+    func routedAttachmentURL(for attachment: AttachmentMetadata) -> URL? {
+        guard let url = attachment.downloadURL else { return nil }
+        return routedURL(from: url)
+    }
+
+    private func validateDraft() throws {
+        guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ShareClientError.validation("Bitte zuerst einen API-Key eintragen.")
+        }
+
+        guard !draft.trimmedContent.isEmpty || !draft.selectedFiles.isEmpty else {
+            throw ShareClientError.validation("Es muss mindestens Text oder eine Datei vorhanden sein.")
+        }
+
+        if !draft.password.isEmpty && draft.password.count < 8 {
+            throw ShareClientError.validation("Das Passwort muss mindestens 8 Zeichen lang sein.")
+        }
+
+        if draft.selectedFiles.count > 20 {
+            throw ShareClientError.validation("Es sind maximal 20 Dateien erlaubt.")
+        }
+    }
+
+    private func persistUploadResponse(_ response: SecretResponse, sourceDraft: ShareDraft) throws {
+        let record = ShareRecord(
+            id: UUID(),
+            title: sourceDraft.normalizedTitle,
+            contentPreview: sourceDraft.trimmedContent.isEmpty ? "Nur Dateien" : sourceDraft.trimmedContent,
+            ttl: sourceDraft.ttl,
+            oneTime: sourceDraft.oneTime,
+            passwordProtected: !sourceDraft.password.isEmpty,
+            fileNames: sourceDraft.selectedFiles.map(\.lastPathComponent),
+            createdAt: Date(),
+            response: response
+        )
+
+        records.insert(record, at: 0)
+        selectedRecordID = record.id
+        try saveRecordsToDisk()
+    }
+
+    private func normalizedURL(from string: String) -> URL? {
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard var components = URLComponents(string: trimmed) else { return nil }
+        if components.scheme == nil {
+            components.scheme = "https"
+        }
+        return components.url
+    }
+
+    private func resolvedAPIEndpoint(path: String) -> URL {
+        guard let apiRootURL else {
+            return URL(string: "https://share.sgalinski.de/api/v1/\(path)")!
+        }
+
+        guard var components = URLComponents(url: apiRootURL, resolvingAgainstBaseURL: false) else {
+            return apiRootURL
+        }
+
+        var rootPath = components.path
+        if rootPath.hasSuffix("/") {
+            rootPath.removeLast()
+        }
+        if rootPath.hasSuffix("/v1") {
+            rootPath = String(rootPath.dropLast(3))
+        }
+        if rootPath.isEmpty {
+            rootPath = "/api"
+        }
+        components.path = "\(rootPath)/v1/\(path)"
+        return components.url ?? apiRootURL
+    }
+
+    private func routedURL(from originalURL: URL) -> URL {
+        guard let publicBaseURL else { return originalURL }
+        return publicBaseURL.appending(path: originalURL.path()).appending(queryItems: queryItems(from: originalURL))
+    }
+
+    private func queryItems(from url: URL) -> [URLQueryItem] {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    }
+
+    private func chooseTargetDirectory() throws -> URL {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Herunterladen"
+
+        guard panel.runModal() == .OK, let url = panel.url else {
+            throw ShareClientError.validation("Kein Zielordner ausgewählt.")
+        }
+
+        return url
+    }
+
+    private func loadRecordsFromDisk() throws -> [ShareRecord] {
+        guard FileManager.default.fileExists(atPath: storageURL.path()) else {
+            return []
+        }
+
+        let data = try Data(contentsOf: storageURL)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode([ShareRecord].self, from: data)
+    }
+
+    private func saveRecordsToDisk() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(records)
+        try data.write(to: storageURL, options: .atomic)
+    }
+
+    private static let apiKeyDefaultsKey = "share.apiKey"
+    private static let apiRootURLDefaultsKey = "share.apiRootURL"
+    private static let publicBaseURLDefaultsKey = "share.publicBaseURL"
+    private static let profileNameDefaultsKey = "share.profileName"
+    private static let profileEmailDefaultsKey = "share.profileEmail"
+}

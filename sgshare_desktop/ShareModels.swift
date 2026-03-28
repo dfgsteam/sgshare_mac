@@ -1,0 +1,212 @@
+import Foundation
+
+enum TTLPreset: String, CaseIterable, Codable, Identifiable {
+    case minutes15
+    case minutes60
+    case hours12
+    case hours24
+    case days2
+    case days3
+    case days4
+    case days7
+
+    var id: String { rawValue }
+
+    var seconds: Int {
+        switch self {
+        case .minutes15: 900
+        case .minutes60: 3_600
+        case .hours12: 43_200
+        case .hours24: 86_400
+        case .days2: 172_800
+        case .days3: 259_200
+        case .days4: 345_600
+        case .days7: 604_800
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .minutes15: "15 min"
+        case .minutes60: "60 min"
+        case .hours12: "12 h"
+        case .hours24: "24 h"
+        case .days2: "2 d"
+        case .days3: "3 d"
+        case .days4: "4 d"
+        case .days7: "7 d"
+        }
+    }
+}
+
+struct ShareDraft {
+    var title = ""
+    var content = ""
+    var ttlPreset: TTLPreset = .hours24
+    var oneTime = false
+    var password = ""
+    var selectedFiles: [URL] = []
+
+    var trimmedContent: String {
+        content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var ttl: Int {
+        ttlPreset.seconds
+    }
+
+    var hasPayload: Bool {
+        !trimmedContent.isEmpty || !selectedFiles.isEmpty
+    }
+
+    var normalizedTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return trimmed
+        }
+
+        if !trimmedContent.isEmpty {
+            return String(trimmedContent.prefix(40))
+        }
+
+        if let firstFile = selectedFiles.first {
+            return firstFile.lastPathComponent
+        }
+
+        return "Unbenannter Share"
+    }
+}
+
+struct SecretDownloadDraft {
+    var secretId = ""
+    var token = ""
+    var password = ""
+
+    var trimmedSecretId: String {
+        secretId.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var trimmedToken: String {
+        token.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var trimmedPassword: String {
+        password.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var isReady: Bool {
+        !trimmedSecretId.isEmpty && !trimmedToken.isEmpty
+    }
+}
+
+struct ShareRecord: Identifiable, Codable, Equatable {
+    let id: UUID
+    let title: String
+    let contentPreview: String
+    let ttl: Int
+    let oneTime: Bool
+    let passwordProtected: Bool
+    let fileNames: [String]
+    let createdAt: Date
+    let response: SecretResponse
+}
+
+struct SecretResponse: Codable, Equatable {
+    let id: String
+    let shareToken: String
+    let deleteToken: String
+    let shareURL: URL
+    let deleteURL: URL
+    let expiresAt: Date
+    let contentSHA512: String?
+    let combinedSHA512: String?
+    let attachmentCount: Int
+    let attachments: [AttachmentMetadata]
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case shareToken
+        case deleteToken
+        case shareURL = "shareUrl"
+        case deleteURL = "deleteUrl"
+        case expiresAt
+        case contentSHA512 = "contentSha512"
+        case combinedSHA512 = "combinedSha512"
+        case attachmentCount
+        case attachments
+    }
+}
+
+struct AttachmentMetadata: Codable, Equatable, Identifiable {
+    let id: String
+    let filename: String?
+    let size: Int?
+    let mimeType: String?
+    let sha512: String?
+    let downloadURL: URL?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case filename
+        case size
+        case mimeType
+        case sha512
+        case downloadURL = "downloadUrl"
+    }
+}
+
+struct RevealRequest: Codable, Equatable {
+    let token: String
+    let password: String?
+}
+
+struct RevealResponse: Codable, Equatable {
+    let content: String
+    let contentSHA512: String?
+    let combinedSHA512: String?
+    let attachments: [AttachmentMetadata]
+
+    enum CodingKeys: String, CodingKey {
+        case content
+        case contentSHA512 = "contentSha512"
+        case combinedSHA512 = "combinedSha512"
+        case attachments
+    }
+}
+
+struct AuditLogEntry: Codable, Equatable, Identifiable {
+    let type: AuditLogEntryType
+    let secretId: String
+    let createdAt: Date
+    let reason: String?
+
+    var id: String {
+        "\(type.rawValue)-\(secretId)-\(createdAt.timeIntervalSince1970)"
+    }
+}
+
+enum AuditLogEntryType: String, Codable, Equatable {
+    case create
+    case reveal
+    case delete
+    case download
+
+    var displayName: String {
+        switch self {
+        case .create: "Create"
+        case .reveal: "Reveal"
+        case .delete: "Delete"
+        case .download: "Download"
+        }
+    }
+}
+
+struct APIProblemResponse: Codable {
+    let message: String?
+    let title: String?
+    let detail: String?
+
+    var displayMessage: String {
+        message ?? detail ?? title ?? "Unbekannter API-Fehler"
+    }
+}

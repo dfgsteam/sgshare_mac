@@ -1,0 +1,136 @@
+import SwiftUI
+
+struct SecretDownloadView: View {
+    @Environment(ShareAppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            header
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 14) {
+                    TextField("Secret-ID", text: secretIDBinding)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Share-Token", text: tokenBinding)
+                        .textFieldStyle(.roundedBorder)
+                    SecureField("Passwort optional", text: passwordBinding)
+                        .textFieldStyle(.roundedBorder)
+                }
+                .padding(.top, 4)
+            } label: {
+                Label("Zugangsdaten", systemImage: "key")
+            }
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    summaryRow("Profil", value: model.profileName.isEmpty ? "Nicht gesetzt" : model.profileName)
+                    summaryRow("Secret-ID", value: model.downloadDraft.trimmedSecretId.isEmpty ? "Nicht gesetzt" : model.downloadDraft.trimmedSecretId)
+                    summaryRow("Token", value: model.downloadDraft.trimmedToken.isEmpty ? "Nicht gesetzt" : "Vorhanden")
+                    summaryRow("Passwort", value: model.downloadDraft.trimmedPassword.isEmpty ? "Kein Passwort" : "Vorhanden")
+                }
+                .padding(.top, 4)
+            } label: {
+                Label("Prüfung", systemImage: "checklist")
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                Divider()
+
+                HStack {
+                    if model.isDownloadingSecret {
+                        ProgressView("Secret wird geladen …")
+                            .controlSize(.small)
+                    } else {
+                        Text(downloadHint)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Button("Leeren") {
+                        model.clearDownloadDraft()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.isDownloadingSecret && !model.downloadDraft.isReady)
+
+                    Button("Abrufen") {
+                        Task {
+                            await model.downloadSecretBundle()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.canDownloadSecret)
+                }
+
+                if !model.lastDownloadSummary.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Gespeichert in")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(model.lastDownloadSummary)
+                            .font(.footnote)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+        }
+        .padding(24)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Secret abrufen")
+                .font(.largeTitle.bold())
+
+            Text("Lädt den Secret-Text als `.txt` und vorhandene Anhänge als `.zip` in einen Zielordner.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var downloadHint: String {
+        if model.apiKey.isEmpty {
+            return "API-Key fehlt. Bitte in den Einstellungen hinterlegen."
+        }
+        if !model.downloadDraft.isReady {
+            return "Secret-ID und Share-Token eingeben, um den Abruf zu starten."
+        }
+        return "Beim Abruf wählst du im nächsten Schritt den Zielordner."
+    }
+
+    private func summaryRow(_ title: String, value: String) -> some View {
+        HStack {
+            Text(title)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .lineLimit(1)
+        }
+    }
+
+    private var secretIDBinding: Binding<String> {
+        Binding(
+            get: { model.downloadDraft.secretId },
+            set: { model.downloadDraft.secretId = $0 }
+        )
+    }
+
+    private var tokenBinding: Binding<String> {
+        Binding(
+            get: { model.downloadDraft.token },
+            set: { model.downloadDraft.token = $0 }
+        )
+    }
+
+    private var passwordBinding: Binding<String> {
+        Binding(
+            get: { model.downloadDraft.password },
+            set: { model.downloadDraft.password = $0 }
+        )
+    }
+}
+
+#Preview {
+    SecretDownloadView()
+        .environment(ShareAppModel())
+}
