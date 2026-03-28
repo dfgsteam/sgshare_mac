@@ -109,6 +109,7 @@ struct ShareRecord: Identifiable, Codable, Equatable {
     let fileNames: [String]
     let createdAt: Date
     let response: SecretResponse
+    var auditHistory: [AuditLogEntry] = []
 }
 
 struct SecretResponse: Codable, Equatable {

@@ -79,7 +79,6 @@ struct ComposeShareView: View {
 
                 GroupBox {
                     VStack(alignment: .leading, spacing: 8) {
-                        summaryRow("Profil", value: model.profileName.isEmpty ? "Nicht gesetzt" : model.profileName)
                         summaryRow("Titel", value: model.draft.normalizedTitle)
                         summaryRow("Ablauf", value: model.draft.ttlPreset.label)
                         summaryRow("Inhalt", value: model.draft.trimmedContent.isEmpty ? "Kein Text" : "\(model.draft.trimmedContent.count) Zeichen")
@@ -182,9 +181,6 @@ struct ComposeShareView: View {
     private var uploadHint: String {
         if model.apiKey.isEmpty {
             return "API-Key fehlt. Bitte in den Einstellungen hinterlegen."
-        }
-        if model.profileName.isEmpty {
-            return "Optional: Profil in den Einstellungen ergänzen."
         }
         if !model.draft.hasPayload {
             return "Füge Text oder mindestens eine Datei hinzu."

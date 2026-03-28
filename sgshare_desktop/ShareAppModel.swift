@@ -8,8 +8,6 @@ final class ShareAppModel {
     var apiKey: String
     var apiRootURLString: String
     var publicBaseURLString: String
-    var profileName: String
-    var profileEmail: String
     var draft = ShareDraft()
     var downloadDraft = SecretDownloadDraft()
     var records: [ShareRecord] = []
@@ -32,8 +30,6 @@ final class ShareAppModel {
         self.apiKey = UserDefaults.standard.string(forKey: Self.apiKeyDefaultsKey) ?? ""
         self.apiRootURLString = UserDefaults.standard.string(forKey: Self.apiRootURLDefaultsKey) ?? "https://share.sgalinski.de/api"
         self.publicBaseURLString = UserDefaults.standard.string(forKey: Self.publicBaseURLDefaultsKey) ?? "https://share.sgalinski.de"
-        self.profileName = UserDefaults.standard.string(forKey: Self.profileNameDefaultsKey) ?? "Julius Hunold"
-        self.profileEmail = UserDefaults.standard.string(forKey: Self.profileEmailDefaultsKey) ?? "hunold24.de"
 
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let directory = appSupport.appending(path: "sgshare_desktop", directoryHint: .isDirectory)
@@ -70,6 +66,13 @@ final class ShareAppModel {
         resolvedAPIEndpoint(path: "history")
     }
 
+    let creditsName = "Julius Hunold"
+    let creditsContact = "hunold24.de"
+
+    var selectedRecordHistory: [AuditLogEntry] {
+        selectedRecord?.auditHistory ?? []
+    }
+
     func load() async {
         guard !hasLoaded else { return }
         hasLoaded = true
@@ -99,16 +102,6 @@ final class ShareAppModel {
     func updatePublicBaseURL(_ value: String) {
         publicBaseURLString = value
         UserDefaults.standard.set(value, forKey: Self.publicBaseURLDefaultsKey)
-    }
-
-    func updateProfileName(_ value: String) {
-        profileName = value
-        UserDefaults.standard.set(value, forKey: Self.profileNameDefaultsKey)
-    }
-
-    func updateProfileEmail(_ value: String) {
-        profileEmail = value
-        UserDefaults.standard.set(value, forKey: Self.profileEmailDefaultsKey)
     }
 
     func addDraftFiles(_ urls: [URL]) {
@@ -150,7 +143,7 @@ final class ShareAppModel {
             await refreshRemoteHistory(secretId: response.id)
         } catch {
             isUploading = false
-            presentedError = error.localizedDescription
+            presentUserFacingError(error)
         }
     }
 
@@ -183,10 +176,16 @@ final class ShareAppModel {
             isLoadingHistory = true
             defer { isLoadingHistory = false }
 
-            remoteHistory = try await apiClient.loadHistory(apiKey: apiKey, apiRootURL: apiRootURL, secretId: secretId)
+            let history = try await apiClient.loadHistory(apiKey: apiKey, apiRootURL: apiRootURL, secretId: secretId)
+
+            if let secretId, !secretId.isEmpty {
+                updateCachedHistory(history, for: secretId)
+            } else {
+                remoteHistory = history
+            }
         } catch {
             isLoadingHistory = false
-            presentedError = error.localizedDescription
+            presentUserFacingError(error)
         }
     }
 
@@ -207,7 +206,7 @@ final class ShareAppModel {
         } catch {
             isTestingConnection = false
             connectionTestSummary = "Fehlgeschlagen: \(resolvedHistoryEndpoint.absoluteString)"
-            presentedError = error.localizedDescription
+            presentUserFacingError(error)
         }
     }
 
@@ -247,7 +246,7 @@ final class ShareAppModel {
             lastDownloadSummary = targetDirectory.path()
         } catch {
             isDownloadingSecret = false
-            presentedError = error.localizedDescription
+            presentUserFacingError(error)
         }
     }
 
@@ -292,12 +291,24 @@ final class ShareAppModel {
             passwordProtected: !sourceDraft.password.isEmpty,
             fileNames: sourceDraft.selectedFiles.map(\.lastPathComponent),
             createdAt: Date(),
-            response: response
+            response: response,
+            auditHistory: []
         )
 
         records.insert(record, at: 0)
         selectedRecordID = record.id
         try saveRecordsToDisk()
+    }
+
+    private func updateCachedHistory(_ history: [AuditLogEntry], for secretId: String) {
+        remoteHistory = history
+
+        guard let index = records.firstIndex(where: { $0.response.id == secretId }) else {
+            return
+        }
+
+        records[index].auditHistory = history
+        try? saveRecordsToDisk()
     }
 
     private func normalizedURL(from string: String) -> URL? {
@@ -379,6 +390,31 @@ final class ShareAppModel {
     private static let apiKeyDefaultsKey = "share.apiKey"
     private static let apiRootURLDefaultsKey = "share.apiRootURL"
     private static let publicBaseURLDefaultsKey = "share.publicBaseURL"
-    private static let profileNameDefaultsKey = "share.profileName"
-    private static let profileEmailDefaultsKey = "share.profileEmail"
+}
+
+extension ShareAppModel {
+    func presentUserFacingError(_ error: Error) {
+        if let clientError = error as? ShareClientError {
+            presentedError = clientError.localizedDescription
+            return
+        }
+
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .notConnectedToInternet:
+                presentedError = "Keine Internetverbindung verfügbar."
+            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                presentedError = "Der Server konnte nicht erreicht werden. Bitte API-URL, DNS und Netzwerkzugriff prüfen."
+            case .timedOut:
+                presentedError = "Die Anfrage hat zu lange gedauert. Bitte erneut versuchen."
+            case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted:
+                presentedError = "Die TLS-Verbindung zum Server ist fehlgeschlagen."
+            default:
+                presentedError = urlError.localizedDescription
+            }
+            return
+        }
+
+        presentedError = error.localizedDescription
+    }
 }

@@ -23,7 +23,6 @@ struct SecretDownloadView: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
-                    summaryRow("Profil", value: model.profileName.isEmpty ? "Nicht gesetzt" : model.profileName)
                     summaryRow("Secret-ID", value: model.downloadDraft.trimmedSecretId.isEmpty ? "Nicht gesetzt" : model.downloadDraft.trimmedSecretId)
                     summaryRow("Token", value: model.downloadDraft.trimmedToken.isEmpty ? "Nicht gesetzt" : "Vorhanden")
                     summaryRow("Passwort", value: model.downloadDraft.trimmedPassword.isEmpty ? "Kein Passwort" : "Vorhanden")

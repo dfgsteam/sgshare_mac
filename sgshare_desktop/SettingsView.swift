@@ -5,9 +5,13 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Profil") {
-                TextField("Name", text: profileNameBinding)
-                TextField("Kontakt", text: profileEmailBinding)
+            Section("Credits") {
+                LabeledContent("Autor") {
+                    Text(model.creditsName)
+                }
+                LabeledContent("Kontakt") {
+                    Text(model.creditsContact)
+                }
             }
 
             Section("Verbindung") {
@@ -66,20 +70,6 @@ struct SettingsView: View {
         Binding(
             get: { model.apiKey },
             set: { model.updateAPIKey($0) }
-        )
-    }
-
-    private var profileNameBinding: Binding<String> {
-        Binding(
-            get: { model.profileName },
-            set: { model.updateProfileName($0) }
-        )
-    }
-
-    private var profileEmailBinding: Binding<String> {
-        Binding(
-            get: { model.profileEmail },
-            set: { model.updateProfileEmail($0) }
         )
     }
 

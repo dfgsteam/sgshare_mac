@@ -166,6 +166,7 @@ enum ShareClientError: LocalizedError {
     case invalidResponse
     case validation(String)
     case serverError(Int, String)
+    case networkUnavailable(String)
 
     var errorDescription: String? {
         switch self {
@@ -175,8 +176,29 @@ enum ShareClientError: LocalizedError {
             return "Die Server-Antwort war ungültig."
         case .validation(let message):
             return message
-        case .serverError(_, let message):
+        case .serverError(let statusCode, let message):
+            return localizedServerMessage(statusCode: statusCode, fallback: message)
+        case .networkUnavailable(let message):
             return message
+        }
+    }
+
+    private func localizedServerMessage(statusCode: Int, fallback: String) -> String {
+        switch statusCode {
+        case 400:
+            return "Die Anfrage ist ungültig. \(fallback)"
+        case 401:
+            return "Der API-Key ist ungültig oder fehlt."
+        case 404:
+            return "Das Secret wurde nicht gefunden oder ist bereits abgelaufen."
+        case 422:
+            return "Die Eingaben wurden vom Server abgelehnt. Bitte Secret-ID, Token, Passwort oder Upload-Daten prüfen."
+        case 429:
+            return "Zu viele Anfragen in kurzer Zeit. Bitte warte einen Moment und versuche es erneut."
+        case 500:
+            return "Der Server konnte die Anfrage intern nicht verarbeiten. Bitte später erneut versuchen."
+        default:
+            return fallback
         }
     }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(ShareAppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         NavigationSplitView {
@@ -25,7 +26,11 @@ struct ContentView: View {
                 }
 
                 Section("Server-Ereignisse") {
-                    if model.remoteHistory.isEmpty {
+                    if model.selectedRecord != nil, !model.selectedRecordHistory.isEmpty {
+                        ForEach(model.selectedRecordHistory) { entry in
+                            AuditEntryRow(entry: entry)
+                        }
+                    } else if model.remoteHistory.isEmpty {
                         Text(model.apiKey.isEmpty ? "API-Key in Einstellungen eintragen, um den Server-Verlauf zu laden." : "Keine Einträge geladen.")
                             .foregroundStyle(.secondary)
                     } else {
@@ -66,6 +71,15 @@ struct ContentView: View {
 
                 ToolbarItem(placement: .primaryAction) {
                     ToolbarDropShareView()
+                }
+
+                ToolbarItem(placement: .automatic) {
+                    Button {
+                        openSettings()
+                    } label: {
+                        Image(systemName: "lock.shield")
+                    }
+                    .help("Einstellungen")
                 }
             }
         } detail: {
@@ -289,6 +303,20 @@ private struct RecordDetailView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+
+            GroupBox("Lokale History") {
+                if record.auditHistory.isEmpty {
+                    Text("Noch keine nachgeladene History für dieses Secret gespeichert.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(record.auditHistory) { entry in
+                            AuditEntryRow(entry: entry)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
