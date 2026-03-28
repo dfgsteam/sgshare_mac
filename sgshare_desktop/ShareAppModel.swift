@@ -73,6 +73,10 @@ final class ShareAppModel {
         selectedRecord?.auditHistory ?? []
     }
 
+    var historySummary: String {
+        "\(records.count) lokale Secrets"
+    }
+
     func load() async {
         guard !hasLoaded else { return }
         hasLoaded = true
@@ -85,7 +89,7 @@ final class ShareAppModel {
         }
 
         if !apiKey.isEmpty {
-            await refreshRemoteHistory()
+            await syncLocalHistoryWithServer()
         }
     }
 
@@ -197,12 +201,16 @@ final class ShareAppModel {
             if let secretId, !secretId.isEmpty {
                 updateCachedHistory(history, for: secretId)
             } else {
-                remoteHistory = history
+                mergeServerHistoryIntoLocalRecords(history)
             }
         } catch {
             isLoadingHistory = false
             presentUserFacingError(error)
         }
+    }
+
+    func syncLocalHistoryWithServer() async {
+        await refreshRemoteHistory()
     }
 
     func testConnection() async {
@@ -326,6 +334,29 @@ final class ShareAppModel {
 
         records[index].auditHistory = history
         try? saveRecordsToDisk()
+    }
+
+    private func mergeServerHistoryIntoLocalRecords(_ history: [AuditLogEntry]) {
+        remoteHistory = history
+
+        guard !records.isEmpty else { return }
+
+        let grouped = Dictionary(grouping: history, by: \.secretId)
+        var didChange = false
+
+        for index in records.indices {
+            let secretId = records[index].response.id
+            guard let entries = grouped[secretId] else { continue }
+            let sortedEntries = entries.sorted { $0.createdAt > $1.createdAt }
+            if records[index].auditHistory != sortedEntries {
+                records[index].auditHistory = sortedEntries
+                didChange = true
+            }
+        }
+
+        if didChange {
+            try? saveRecordsToDisk()
+        }
     }
 
     private func normalizedURL(from string: String) -> URL? {

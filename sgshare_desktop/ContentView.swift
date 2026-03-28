@@ -24,21 +24,6 @@ struct ContentView: View {
                         }
                     }
                 }
-
-                Section("Server-Ereignisse") {
-                    if model.selectedRecord != nil, !model.selectedRecordHistory.isEmpty {
-                        ForEach(model.selectedRecordHistory) { entry in
-                            AuditEntryRow(entry: entry)
-                        }
-                    } else if model.remoteHistory.isEmpty {
-                        Text(model.apiKey.isEmpty ? "API-Key in Einstellungen eintragen, um den Server-Verlauf zu laden." : "Keine Einträge geladen.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(model.remoteHistory) { entry in
-                            AuditEntryRow(entry: entry)
-                        }
-                    }
-                }
             }
             .navigationTitle("sgShare")
             .toolbar {
@@ -60,7 +45,7 @@ struct ContentView: View {
 
                     Button {
                         Task {
-                            await model.refreshRemoteHistory()
+                            await model.syncLocalHistoryWithServer()
                         }
                     } label: {
                         Label("Aktualisieren", systemImage: "arrow.clockwise")
@@ -131,6 +116,8 @@ struct ContentView: View {
 }
 
 private struct WelcomeDetailView: View {
+    @Environment(ShareAppModel.self) private var model
+
     let openComposer: () -> Void
     let openDownloader: () -> Void
 
@@ -140,6 +127,10 @@ private struct WelcomeDetailView: View {
                 .font(.largeTitle.bold())
 
             Text("Nutze das separate Teilen-Fenster für manuelle Uploads, ziehe Dateien direkt auf die Toolbar für einen Sofort-Share oder lade ein bestehendes Secret über den Download-Flow herunter.")
+                .foregroundStyle(.secondary)
+
+            Text(model.historySummary)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 12) {

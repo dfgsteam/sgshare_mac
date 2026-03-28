@@ -124,6 +124,79 @@ struct ShareRecord: Identifiable, Codable, Equatable {
         }
         return String(trimmed.prefix(120))
     }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case content
+        case contentPreview
+        case ttl
+        case oneTime
+        case passwordProtected
+        case password
+        case fileNames
+        case createdAt
+        case response
+        case auditHistory
+    }
+
+    init(
+        id: UUID,
+        title: String,
+        content: String,
+        ttl: Int,
+        oneTime: Bool,
+        passwordProtected: Bool,
+        password: String?,
+        fileNames: [String],
+        createdAt: Date,
+        response: SecretResponse,
+        auditHistory: [AuditLogEntry] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.content = content
+        self.ttl = ttl
+        self.oneTime = oneTime
+        self.passwordProtected = passwordProtected
+        self.password = password
+        self.fileNames = fileNames
+        self.createdAt = createdAt
+        self.response = response
+        self.auditHistory = auditHistory
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        content = try container.decodeIfPresent(String.self, forKey: .content)
+            ?? container.decodeIfPresent(String.self, forKey: .contentPreview)
+            ?? ""
+        ttl = try container.decode(Int.self, forKey: .ttl)
+        oneTime = try container.decode(Bool.self, forKey: .oneTime)
+        passwordProtected = try container.decode(Bool.self, forKey: .passwordProtected)
+        password = try container.decodeIfPresent(String.self, forKey: .password)
+        fileNames = try container.decodeIfPresent([String].self, forKey: .fileNames) ?? []
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        response = try container.decode(SecretResponse.self, forKey: .response)
+        auditHistory = try container.decodeIfPresent([AuditLogEntry].self, forKey: .auditHistory) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encode(content, forKey: .content)
+        try container.encode(ttl, forKey: .ttl)
+        try container.encode(oneTime, forKey: .oneTime)
+        try container.encode(passwordProtected, forKey: .passwordProtected)
+        try container.encodeIfPresent(password, forKey: .password)
+        try container.encode(fileNames, forKey: .fileNames)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(response, forKey: .response)
+        try container.encode(auditHistory, forKey: .auditHistory)
+    }
 }
 
 struct SecretResponse: Codable, Equatable {

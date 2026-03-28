@@ -34,8 +34,53 @@ struct sgshare_desktopApp: App {
             SettingsView()
                 .environment(model)
         }
+
+        MenuBarExtra {
+            MenuBarMenu()
+                .environment(model)
+        } label: {
+            Label("sgShare", systemImage: "lock.shield")
+        }
         .commands {
             SecretCommands()
+        }
+    }
+}
+
+private struct MenuBarMenu: View {
+    @Environment(ShareAppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Button("Neues Secret erstellen") {
+            openWindow(id: "composer")
+        }
+
+        Button("Secret abrufen") {
+            openWindow(id: "download")
+        }
+
+        Divider()
+
+        Button("History synchronisieren") {
+            Task {
+                await model.syncLocalHistoryWithServer()
+            }
+        }
+
+        Button("Einstellungen") {
+            openSettings()
+        }
+
+        Divider()
+
+        Button("sgShare öffnen") {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+
+        Button("Beenden") {
+            NSApplication.shared.terminate(nil)
         }
     }
 }
