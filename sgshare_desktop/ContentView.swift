@@ -63,8 +63,6 @@ struct ContentView: View {
             .navigationTitle(detailTitle)
         }
         .navigationSplitViewStyle(.balanced)
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        .toolbar(removing: .title)
         .task {
             await model.load()
 

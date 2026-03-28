@@ -109,7 +109,6 @@ struct sgshare_desktopApp: App {
                 .containerBackground(.regularMaterial, for: .window)
         }
         .defaultSize(width: 1180, height: 760)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
 
         WindowGroup("Teilen", id: "composer") {
             ComposeShareView()
@@ -117,7 +116,6 @@ struct sgshare_desktopApp: App {
                 .containerBackground(.thinMaterial, for: .window)
         }
         .defaultSize(width: 720, height: 760)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
 
         WindowGroup("Download", id: "download") {
             SecretDownloadView()
@@ -125,7 +123,6 @@ struct sgshare_desktopApp: App {
                 .containerBackground(.thinMaterial, for: .window)
         }
         .defaultSize(width: 560, height: 360)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
 
         WindowGroup("Status", id: "status") {
             StatusOverviewView()
@@ -133,7 +130,6 @@ struct sgshare_desktopApp: App {
                 .containerBackground(.regularMaterial, for: .window)
         }
         .defaultSize(width: 980, height: 700)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
 
         Settings {
             SettingsView()
