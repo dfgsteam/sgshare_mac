@@ -78,9 +78,14 @@ struct ShareDraft {
 }
 
 struct SecretDownloadDraft {
+    var shareLink = ""
     var secretId = ""
     var token = ""
     var password = ""
+
+    var trimmedShareLink: String {
+        shareLink.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var trimmedSecretId: String {
         secretId.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -102,14 +107,23 @@ struct SecretDownloadDraft {
 struct ShareRecord: Identifiable, Codable, Equatable {
     let id: UUID
     let title: String
-    let contentPreview: String
+    let content: String
     let ttl: Int
     let oneTime: Bool
     let passwordProtected: Bool
+    let password: String?
     let fileNames: [String]
     let createdAt: Date
     let response: SecretResponse
     var auditHistory: [AuditLogEntry] = []
+
+    var contentPreview: String {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return "Kein Text"
+        }
+        return String(trimmed.prefix(120))
+    }
 }
 
 struct SecretResponse: Codable, Equatable {

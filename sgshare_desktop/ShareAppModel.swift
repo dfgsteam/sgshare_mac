@@ -121,9 +121,25 @@ final class ShareAppModel {
     }
 
     func prepareDownloadDraft(from response: SecretResponse) {
+        downloadDraft.shareLink = routedShareURL(for: response).absoluteString
         downloadDraft.secretId = response.id
         downloadDraft.token = response.shareToken
-        downloadDraft.password = ""
+        if let record = records.first(where: { $0.response.id == response.id }) {
+            downloadDraft.password = record.password ?? ""
+        } else {
+            downloadDraft.password = ""
+        }
+    }
+
+    func consumeDownloadLink() {
+        guard !downloadDraft.trimmedShareLink.isEmpty else { return }
+        guard let parts = parseSecretLink(downloadDraft.trimmedShareLink) else {
+            presentedError = "Der Share-Link konnte nicht gelesen werden. Erwartet wird ein Link wie `.../s/SECRET.TOKEN`."
+            return
+        }
+
+        downloadDraft.secretId = parts.secretId
+        downloadDraft.token = parts.token
     }
 
     func uploadDraft() async {
@@ -285,10 +301,11 @@ final class ShareAppModel {
         let record = ShareRecord(
             id: UUID(),
             title: sourceDraft.normalizedTitle,
-            contentPreview: sourceDraft.trimmedContent.isEmpty ? "Nur Dateien" : sourceDraft.trimmedContent,
+            content: sourceDraft.trimmedContent,
             ttl: sourceDraft.ttl,
             oneTime: sourceDraft.oneTime,
             passwordProtected: !sourceDraft.password.isEmpty,
+            password: sourceDraft.password.isEmpty ? nil : sourceDraft.password,
             fileNames: sourceDraft.selectedFiles.map(\.lastPathComponent),
             createdAt: Date(),
             response: response,
@@ -351,6 +368,17 @@ final class ShareAppModel {
 
     private func queryItems(from url: URL) -> [URLQueryItem] {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    }
+
+    private func parseSecretLink(_ string: String) -> (secretId: String, token: String)? {
+        guard let url = URL(string: string) else { return nil }
+        let path = url.path
+        guard let shareRange = path.range(of: "/s/") else { return nil }
+        let suffix = path[shareRange.upperBound...]
+        let lastComponent = suffix.split(separator: "/").first.map(String.init) ?? ""
+        let parts = lastComponent.split(separator: ".", maxSplits: 1).map(String.init)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        return (parts[0], parts[1])
     }
 
     private func chooseTargetDirectory() throws -> URL {

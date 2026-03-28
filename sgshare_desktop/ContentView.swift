@@ -182,23 +182,48 @@ private struct RecordRow: View {
     let record: ShareRecord
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(record.title)
-                .font(.headline)
-                .lineLimit(1)
-
-            Text(record.createdAt.formatted(date: .numeric, time: .shortened))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            if !record.fileNames.isEmpty {
-                Text(record.fileNames.joined(separator: ", "))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(record.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer()
+                Text(record.createdAt.formatted(date: .numeric, time: .shortened))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
+
+            HStack(spacing: 8) {
+                tag("TTL \(formattedTTL(record.ttl))")
+                if record.passwordProtected {
+                    tag("Passwort")
+                }
+                if !record.fileNames.isEmpty {
+                    tag("\(record.fileNames.count) Dateien")
+                }
+            }
+
+            Text(record.contentPreview)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
         }
         .padding(.vertical, 4)
+    }
+
+    private func tag(_ title: String) -> some View {
+        Text(title)
+            .font(.caption2)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+    }
+
+    private func formattedTTL(_ ttl: Int) -> String {
+        if let preset = TTLPreset.allCases.first(where: { $0.seconds == ttl }) {
+            return preset.label
+        }
+        return "\(ttl)s"
     }
 }
 
@@ -231,23 +256,26 @@ private struct RecordDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            GroupBox("Share") {
+            OverviewCard(record: record)
+
+            GroupBox("Text") {
+                if record.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("Für dieses Secret wurde kein Text gespeichert.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    MarkdownTextView(markdown: record.content)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+            GroupBox("Zugriff") {
                 VStack(alignment: .leading, spacing: 12) {
-                    detailRow("Erstellt", value: record.createdAt.formatted(date: .abbreviated, time: .shortened))
-                    detailRow("TTL", value: formattedTTL(record.ttl))
-                    detailRow("One-Time", value: record.oneTime ? "Ja" : "Nein")
-                    detailRow("Dateien", value: record.fileNames.isEmpty ? "Keine" : record.fileNames.joined(separator: ", "))
-                    detailRow("Text", value: record.contentPreview)
                     detailRow("Share-URL", value: model.routedShareURL(for: record.response).absoluteString)
                     detailRow("Delete-URL", value: model.routedDeleteURL(for: record.response).absoluteString)
-                    detailRow("Ablauf", value: record.response.expiresAt.formatted(date: .abbreviated, time: .shortened))
                     detailRow("Secret-ID", value: record.response.id)
                     detailRow("Share-Token", value: record.response.shareToken)
                     detailRow("Delete-Token", value: record.response.deleteToken)
-
-                    if let checksum = record.response.combinedSHA512 {
-                        detailRow("Combined SHA-512", value: checksum)
-                    }
+                    detailRow("Passwort", value: record.password ?? "Nicht gesetzt")
 
                     HStack {
                         Button("Share-URL kopieren") {
@@ -260,19 +288,19 @@ private struct RecordDetailView: View {
                         }
                         .buttonStyle(.bordered)
 
-                        Button("Server-Ereignisse laden") {
-                            Task {
-                                await model.refreshRemoteHistory(secretId: record.response.id)
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.apiKey.isEmpty || model.isLoadingHistory)
-
                         Button("Abruf vorbereiten") {
                             model.prepareDownloadDraft(from: record.response)
                             openWindow(id: "download")
                         }
+                        .buttonStyle(.borderedProminent)
+
+                        Button("History nachladen") {
+                            Task {
+                                await model.refreshRemoteHistory(secretId: record.response.id)
+                            }
+                        }
                         .buttonStyle(.bordered)
+                        .disabled(model.apiKey.isEmpty || model.isLoadingHistory)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -345,6 +373,70 @@ private struct RecordDetailView: View {
     private func copyToPasteboard(_ string: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(string, forType: .string)
+    }
+}
+
+private struct OverviewCard: View {
+    let record: ShareRecord
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(record.title)
+                .font(.title2.bold())
+
+            HStack(spacing: 12) {
+                metric("Erstellt", record.createdAt.formatted(date: .abbreviated, time: .shortened))
+                metric("Ablauf", record.response.expiresAt.formatted(date: .abbreviated, time: .shortened))
+                metric("TTL", formattedTTL(record.ttl))
+            }
+
+            HStack(spacing: 12) {
+                metric("Text", record.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Nein" : "Ja")
+                metric("Dateien", "\(record.fileNames.count)")
+                metric("Passwort", record.passwordProtected ? "Ja" : "Nein")
+                metric("One-Time", record.oneTime ? "Ja" : "Nein")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.body.weight(.medium))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func formattedTTL(_ ttl: Int) -> String {
+        if let preset = TTLPreset.allCases.first(where: { $0.seconds == ttl }) {
+            return preset.label
+        }
+        return "\(ttl)s"
+    }
+}
+
+private struct MarkdownTextView: View {
+    let markdown: String
+
+    var body: some View {
+        if let attributed = try? AttributedString(
+            markdown: markdown,
+            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .full)
+        ) {
+            Text(attributed)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+        } else {
+            Text(markdown)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+        }
     }
 }
 

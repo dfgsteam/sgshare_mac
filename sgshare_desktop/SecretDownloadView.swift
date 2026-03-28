@@ -9,6 +9,16 @@ struct SecretDownloadView: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        TextField("Share-Link optional", text: shareLinkBinding)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Aufteilen") {
+                            model.consumeDownloadLink()
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(model.downloadDraft.trimmedShareLink.isEmpty)
+                    }
+
                     TextField("Secret-ID", text: secretIDBinding)
                         .textFieldStyle(.roundedBorder)
                     TextField("Share-Token", text: tokenBinding)
@@ -23,6 +33,7 @@ struct SecretDownloadView: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
+                    summaryRow("Link", value: model.downloadDraft.trimmedShareLink.isEmpty ? "Nicht gesetzt" : "Vorhanden")
                     summaryRow("Secret-ID", value: model.downloadDraft.trimmedSecretId.isEmpty ? "Nicht gesetzt" : model.downloadDraft.trimmedSecretId)
                     summaryRow("Token", value: model.downloadDraft.trimmedToken.isEmpty ? "Nicht gesetzt" : "Vorhanden")
                     summaryRow("Passwort", value: model.downloadDraft.trimmedPassword.isEmpty ? "Kein Passwort" : "Vorhanden")
@@ -111,6 +122,13 @@ struct SecretDownloadView: View {
         Binding(
             get: { model.downloadDraft.secretId },
             set: { model.downloadDraft.secretId = $0 }
+        )
+    }
+
+    private var shareLinkBinding: Binding<String> {
+        Binding(
+            get: { model.downloadDraft.shareLink },
+            set: { model.downloadDraft.shareLink = $0 }
         )
     }
 
