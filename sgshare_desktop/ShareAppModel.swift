@@ -17,6 +17,7 @@ final class ShareAppModel {
     var isLoadingHistory = false
     var isDownloadingSecret = false
     var isTestingConnection = false
+    var isDeletingSecret = false
     var lastUploadSummary = ""
     var lastDownloadSummary = ""
     var connectionTestSummary = ""
@@ -210,6 +211,41 @@ final class ShareAppModel {
         }
 
         persistRecordMutations()
+    }
+
+    @discardableResult
+    func deleteSecretOnServer(recordID: UUID) async -> Bool {
+        do {
+            guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ShareClientError.validation("Bitte zuerst einen API-Key eintragen.")
+            }
+            guard let apiRootURL else {
+                throw ShareClientError.validation("Bitte eine gültige API-URL angeben.")
+            }
+            guard let record = records.first(where: { $0.id == recordID }) else {
+                throw ShareClientError.validation("Der lokale Eintrag wurde nicht gefunden.")
+            }
+            guard !record.status.isDeleted else {
+                throw ShareClientError.validation("Dieses Secret ist bereits gelöscht.")
+            }
+
+            isDeletingSecret = true
+            defer { isDeletingSecret = false }
+
+            try await apiClient.deleteSecret(
+                apiKey: apiKey,
+                apiRootURL: apiRootURL,
+                secretId: record.response.id,
+                deleteToken: record.response.deleteToken
+            )
+
+            await refreshRemoteHistory(secretId: record.response.id)
+            return true
+        } catch {
+            isDeletingSecret = false
+            presentUserFacingError(error)
+            return false
+        }
     }
 
     func deleteLocalHistory() {

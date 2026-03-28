@@ -337,6 +337,10 @@ struct RevealRequest: Codable, Equatable {
     let password: String?
 }
 
+struct DeleteRequest: Codable, Equatable {
+    let deleteToken: String
+}
+
 struct RevealResponse: Codable, Equatable {
     let content: String
     let contentSHA512: String?

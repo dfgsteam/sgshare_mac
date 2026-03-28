@@ -233,10 +233,13 @@ private struct RecordDetailView: View {
     @Environment(\.openWindow) private var openWindow
 
     let record: ShareRecord
+    @State private var revealSecretID = false
     @State private var revealShareToken = false
     @State private var revealDeleteToken = false
     @State private var revealPassword = false
+    @State private var presentedAttachmentInfoID: String?
     @State private var copyFeedback: String?
+    @State private var isConfirmingRemoteDelete = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -253,25 +256,61 @@ private struct RecordDetailView: View {
                 }
             }
 
-            GroupBox("Zugriff") {
+            GroupBox("Aktionen") {
                 VStack(alignment: .leading, spacing: 12) {
-                    detailRow(
-                        "Share-URL",
-                        value: model.routedShareURL(for: record.response).absoluteString,
-                        copyValue: model.routedShareURL(for: record.response).absoluteString,
-                        copyMessage: "Share-URL kopiert"
+                    linkActionRow(
+                        "Share-Link",
+                        url: model.routedShareURL(for: record.response),
+                        copyMessage: "Share-Link kopiert"
                     )
-                    detailRow(
-                        "Delete-URL",
-                        value: model.routedDeleteURL(for: record.response).absoluteString,
-                        copyValue: model.routedDeleteURL(for: record.response).absoluteString,
-                        copyMessage: "Delete-URL kopiert"
+                    linkActionRow(
+                        "Delete-Link",
+                        url: model.routedDeleteURL(for: record.response),
+                        copyMessage: "Delete-Link kopiert"
                     )
-                    detailRow(
+
+                    HStack(spacing: 12) {
+                        Button("Abruf vorbereiten") {
+                            model.prepareDownloadDraft(from: record.response)
+                            openWindow(id: "download")
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        Button("Secret manuell löschen", role: .destructive) {
+                            isConfirmingRemoteDelete = true
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(model.apiKey.isEmpty || model.isDeletingSecret || record.status.isDeleted)
+
+                        if model.isDeletingSecret {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+
+                    if record.status.isDeleted {
+                        Text("Dieses Secret ist bereits gelöscht.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if let copyFeedback {
+                        Text(copyFeedback)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            GroupBox("Schlüssel") {
+                VStack(alignment: .leading, spacing: 12) {
+                    tokenRow(
                         "Secret-ID",
                         value: record.response.id,
-                        copyValue: record.response.id,
-                        copyMessage: "Secret-ID kopiert"
+                        isRevealed: revealSecretID,
+                        onToggleReveal: { revealSecretID.toggle() },
+                        onCopy: { copyWithFeedback(record.response.id, message: "Secret-ID kopiert") }
                     )
                     tokenRow(
                         "Share-Token",
@@ -288,28 +327,6 @@ private struct RecordDetailView: View {
                         onCopy: { copyWithFeedback(record.response.deleteToken, message: "Delete-Token kopiert") }
                     )
                     passwordRow
-
-                    HStack(spacing: 12) {
-                        Button("Abruf vorbereiten") {
-                            model.prepareDownloadDraft(from: record.response)
-                            openWindow(id: "download")
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button("History nachladen") {
-                            Task {
-                                await model.refreshRemoteHistory(secretId: record.response.id)
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(model.apiKey.isEmpty || model.isLoadingHistory)
-                    }
-
-                    if let copyFeedback {
-                        Text(copyFeedback)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -322,22 +339,36 @@ private struct RecordDetailView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(record.response.attachments) { attachment in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(attachment.filename ?? attachment.id)
-                                    .font(.headline)
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(attachment.filename ?? "Unbenanntes Attachment")
+                                        .font(.headline)
+                                        .lineLimit(1)
 
-                                Text("ID: \(attachment.id)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    if let secondary = attachmentSecondaryText(for: attachment) {
+                                        Text(secondary)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
 
-                                if let checksum = attachment.sha512 {
-                                    Text("SHA-512: \(checksum)")
-                                        .font(.caption2.monospaced())
-                                        .foregroundStyle(.secondary)
-                                        .textSelection(.enabled)
+                                Spacer()
+
+                                Button {
+                                    presentedAttachmentInfoID = attachment.id
+                                } label: {
+                                    Image(systemName: "info.circle")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .help("ID und SHA anzeigen")
+                                .popover(isPresented: attachmentInfoBinding(for: attachment.id), arrowEdge: .top) {
+                                    attachmentInfoPopover(for: attachment)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -346,6 +377,21 @@ private struct RecordDetailView: View {
 
             GroupBox("History") {
                 VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Button("History nachladen") {
+                            Task {
+                                await model.refreshRemoteHistory(secretId: record.response.id)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(model.apiKey.isEmpty || model.isLoadingHistory || record.status.isDeleted)
+
+                        if model.isLoadingHistory {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+
                     if record.auditHistory.isEmpty {
                         Text("Noch keine nachgeladene History für dieses Secret gespeichert.")
                             .foregroundStyle(.secondary)
@@ -357,6 +403,24 @@ private struct RecordDetailView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        .confirmationDialog(
+            "Secret wirklich manuell löschen?",
+            isPresented: $isConfirmingRemoteDelete,
+            titleVisibility: .visible
+        ) {
+            Button("Secret löschen", role: .destructive) {
+                Task {
+                    let didDelete = await model.deleteSecretOnServer(recordID: record.id)
+                    if didDelete {
+                        copyFeedback = "Secret wurde serverseitig gelöscht."
+                    }
+                }
+            }
+
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Das Secret wird über die API mit dem Delete-Token sofort gelöscht.")
         }
     }
 
@@ -394,27 +458,20 @@ private struct RecordDetailView: View {
         return revealPassword ? password : String(repeating: "•", count: max(8, password.count))
     }
 
-    private func detailRow(
-        _ title: String,
-        value: String,
-        copyValue: String? = nil,
-        copyMessage: String? = nil
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func linkActionRow(_ title: String, url: URL, copyMessage: String) -> some View {
+        HStack(spacing: 8) {
             Text(title)
-                .font(.caption)
                 .foregroundStyle(.secondary)
 
-            HStack(spacing: 8) {
-                Text(value)
-                    .font(.footnote.monospaced())
-                    .textSelection(.enabled)
+            Spacer()
 
-                if let copyValue, !copyValue.isEmpty {
-                    copyButton {
-                        copyWithFeedback(copyValue, message: copyMessage ?? "Kopiert")
-                    }
-                }
+            Button("Öffnen") {
+                NSWorkspace.shared.open(url)
+            }
+            .buttonStyle(.bordered)
+
+            copyButton {
+                copyWithFeedback(url.absoluteString, message: copyMessage)
             }
         }
     }
@@ -442,6 +499,75 @@ private struct RecordDetailView: View {
                 copyButton(action: onCopy)
             }
         }
+    }
+
+    private func attachmentInfoBinding(for attachmentID: String) -> Binding<Bool> {
+        Binding(
+            get: { presentedAttachmentInfoID == attachmentID },
+            set: { newValue in
+                presentedAttachmentInfoID = newValue ? attachmentID : nil
+            }
+        )
+    }
+
+    private func attachmentInfoPopover(for attachment: AttachmentMetadata) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(attachment.filename ?? "Attachment")
+                .font(.headline)
+                .lineLimit(2)
+
+            attachmentMetaLine(
+                title: "ID",
+                value: attachment.id,
+                copyValue: attachment.id,
+                copyMessage: "Attachment-ID kopiert"
+            )
+
+            attachmentMetaLine(
+                title: "SHA-512",
+                value: attachment.sha512 ?? "Nicht vorhanden",
+                copyValue: attachment.sha512,
+                copyMessage: "Checksumme kopiert"
+            )
+        }
+        .padding(14)
+        .frame(width: 420, alignment: .leading)
+    }
+
+    private func attachmentMetaLine(title: String, value: String, copyValue: String?, copyMessage: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(value)
+                    .font(.caption2.monospaced())
+                    .textSelection(.enabled)
+                    .lineLimit(3)
+
+                if let copyValue, !copyValue.isEmpty {
+                    copyButton {
+                        copyWithFeedback(copyValue, message: copyMessage)
+                    }
+                }
+            }
+        }
+    }
+
+    private func attachmentSecondaryText(for attachment: AttachmentMetadata) -> String? {
+        var segments: [String] = []
+
+        if let mimeType = attachment.mimeType, !mimeType.isEmpty {
+            segments.append(mimeType)
+        }
+
+        if let size = attachment.size, size > 0 {
+            let readableSize = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+            segments.append(readableSize)
+        }
+
+        return segments.isEmpty ? nil : segments.joined(separator: " • ")
     }
 
     private func copyButton(action: @escaping () -> Void) -> some View {

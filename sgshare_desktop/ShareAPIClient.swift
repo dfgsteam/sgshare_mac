@@ -79,6 +79,19 @@ struct ShareAPIClient {
         return data
     }
 
+    func deleteSecret(apiKey: String, apiRootURL: URL, secretId: String, deleteToken: String) async throws {
+        let requestBody = DeleteRequest(deleteToken: deleteToken)
+
+        var request = URLRequest(url: endpointURL(root: apiRootURL, path: "secrets/\(secretId)"))
+        request.httpMethod = "DELETE"
+        request.setValue(apiKey, forHTTPHeaderField: "X-API-KEY")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(requestBody)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validate(response: response, data: data)
+    }
+
     private func createMultipartBody(boundary: String, draft: ShareDraft) throws -> Data {
         var body = Data()
 
