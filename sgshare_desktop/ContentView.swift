@@ -133,6 +133,10 @@ private struct WelcomeDetailView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
+            Text("History-Status: \(model.lastHistorySyncStatus)")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
             HStack(spacing: 12) {
                 Button("Teilen-Fenster öffnen", action: openComposer)
                     .buttonStyle(.borderedProminent)

@@ -55,9 +55,38 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Lokaler Verlauf") {
+                LabeledContent("CSV") {
+                    Text(model.historyStorageSummary)
+                        .multilineTextAlignment(.trailing)
+                        .textSelection(.enabled)
+                }
+
+                LabeledContent("Status") {
+                    Text(model.lastHistorySyncStatus)
+                        .multilineTextAlignment(.trailing)
+                }
+
+                HStack {
+                    Button("History synchronisieren") {
+                        Task {
+                            await model.syncLocalHistoryWithServer()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button("Verlauf löschen") {
+                        model.deleteLocalHistory()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                }
+            }
+
             Section("Hinweise") {
                 Text("Standard ist `https://share.sgalinski.de/api`. Die App ergänzt die Version automatisch zu `/v1/...`.")
                 Text("`Public Base URL` rewritet nur angezeigte Links für Custom Hosting und ändert keine API-Requests.")
+                Text("Der lokale Verlauf wird als `history.csv` gespeichert. Jedes Secret liegt zusätzlich als eigene JSON-Datei im Unterordner `secrets`.")
             }
             .foregroundStyle(.secondary)
         }

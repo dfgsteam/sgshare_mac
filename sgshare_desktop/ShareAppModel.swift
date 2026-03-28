@@ -20,10 +20,14 @@ final class ShareAppModel {
     var lastUploadSummary = ""
     var lastDownloadSummary = ""
     var connectionTestSummary = ""
+    var lastHistorySyncStatus = "Noch nicht synchronisiert"
     var presentedError: String?
 
     private let apiClient = ShareAPIClient()
+    private let storageDirectoryURL: URL
     private let storageURL: URL
+    private let csvURL: URL
+    private let secretsDirectoryURL: URL
     private var hasLoaded = false
 
     init() {
@@ -34,7 +38,12 @@ final class ShareAppModel {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let directory = appSupport.appending(path: "sgshare_desktop", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let secretsDirectory = directory.appending(path: "secrets", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: secretsDirectory, withIntermediateDirectories: true)
+        self.storageDirectoryURL = directory
         self.storageURL = directory.appending(path: "history.json")
+        self.csvURL = directory.appending(path: "history.csv")
+        self.secretsDirectoryURL = secretsDirectory
     }
 
     var selectedRecord: ShareRecord? {
@@ -77,6 +86,10 @@ final class ShareAppModel {
         "\(records.count) lokale Secrets"
     }
 
+    var historyStorageSummary: String {
+        csvURL.path()
+    }
+
     func load() async {
         guard !hasLoaded else { return }
         hasLoaded = true
@@ -84,6 +97,7 @@ final class ShareAppModel {
         do {
             records = try loadRecordsFromDisk()
             selectedRecordID = records.first?.id
+            try persistStructuredHistory()
         } catch {
             presentedError = error.localizedDescription
         }
@@ -122,6 +136,18 @@ final class ShareAppModel {
 
     func clearDownloadDraft() {
         downloadDraft = SecretDownloadDraft()
+    }
+
+    func deleteLocalHistory() {
+        records = []
+        remoteHistory = []
+        selectedRecordID = nil
+        lastHistorySyncStatus = "Lokaler Verlauf gelöscht"
+
+        try? FileManager.default.removeItem(at: storageURL)
+        try? FileManager.default.removeItem(at: csvURL)
+        try? FileManager.default.removeItem(at: secretsDirectoryURL)
+        try? FileManager.default.createDirectory(at: secretsDirectoryURL, withIntermediateDirectories: true)
     }
 
     func prepareDownloadDraft(from response: SecretResponse) {
@@ -203,8 +229,10 @@ final class ShareAppModel {
             } else {
                 mergeServerHistoryIntoLocalRecords(history)
             }
+            lastHistorySyncStatus = "Synchronisiert: \(Date().formatted(date: .numeric, time: .shortened))"
         } catch {
             isLoadingHistory = false
+            lastHistorySyncStatus = "Fehler: \(Date().formatted(date: .numeric, time: .shortened))"
             presentUserFacingError(error)
         }
     }
@@ -323,6 +351,7 @@ final class ShareAppModel {
         records.insert(record, at: 0)
         selectedRecordID = record.id
         try saveRecordsToDisk()
+        try persistStructuredHistory()
     }
 
     private func updateCachedHistory(_ history: [AuditLogEntry], for secretId: String) {
@@ -334,6 +363,7 @@ final class ShareAppModel {
 
         records[index].auditHistory = history
         try? saveRecordsToDisk()
+        try? persistStructuredHistory()
     }
 
     private func mergeServerHistoryIntoLocalRecords(_ history: [AuditLogEntry]) {
@@ -356,7 +386,48 @@ final class ShareAppModel {
 
         if didChange {
             try? saveRecordsToDisk()
+            try? persistStructuredHistory()
         }
+    }
+
+    private func persistStructuredHistory() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+
+        let csvHeader = "id,title,createdAt,ttl,oneTime,passwordProtected,fileCount,secretId,shareUrl,lastHistoryEventCount\n"
+        let csvRows = records.map { record in
+            [
+                escapeCSV(record.id.uuidString),
+                escapeCSV(record.title),
+                escapeCSV(record.createdAt.ISO8601Format()),
+                escapeCSV(String(record.ttl)),
+                escapeCSV(record.oneTime ? "true" : "false"),
+                escapeCSV(record.passwordProtected ? "true" : "false"),
+                escapeCSV(String(record.fileNames.count)),
+                escapeCSV(record.response.id),
+                escapeCSV(routedShareURL(for: record.response).absoluteString),
+                escapeCSV(String(record.auditHistory.count))
+            ].joined(separator: ",")
+        }.joined(separator: "\n")
+
+        try (csvHeader + csvRows + (csvRows.isEmpty ? "" : "\n")).write(to: csvURL, atomically: true, encoding: .utf8)
+
+        let existingSecretFiles = (try? FileManager.default.contentsOfDirectory(at: secretsDirectoryURL, includingPropertiesForKeys: nil)) ?? []
+        for url in existingSecretFiles where url.pathExtension == "json" {
+            try? FileManager.default.removeItem(at: url)
+        }
+
+        for record in records {
+            let fileURL = secretsDirectoryURL.appending(path: "\(record.response.id).json")
+            let data = try encoder.encode(record)
+            try data.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    private func escapeCSV(_ value: String) -> String {
+        let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
+        return "\"\(escaped)\""
     }
 
     private func normalizedURL(from string: String) -> URL? {
