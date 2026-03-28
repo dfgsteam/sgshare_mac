@@ -271,6 +271,53 @@ struct AuditLogEntry: Codable, Equatable, Identifiable {
     var id: String {
         "\(type.rawValue)-\(secretId)-\(createdAt.timeIntervalSince1970)"
     }
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case secretId
+        case createdAt
+        case reason
+    }
+
+    init(type: AuditLogEntryType, secretId: String, createdAt: Date, reason: String?) {
+        self.type = type
+        self.secretId = secretId
+        self.createdAt = createdAt
+        self.reason = reason
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        type = try container.decode(AuditLogEntryType.self, forKey: .type)
+        secretId = try container.decode(String.self, forKey: .secretId)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason)
+
+        if let isoString = try? container.decode(String.self, forKey: .createdAt),
+           let parsedDate = FlexibleDateParser.parseISO8601(isoString) {
+            createdAt = parsedDate
+            return
+        }
+
+        if let payload = try? container.decode(ServerDatePayload.self, forKey: .createdAt),
+           let parsedDate = FlexibleDateParser.parseServerDate(payload) {
+            createdAt = parsedDate
+            return
+        }
+
+        throw DecodingError.dataCorruptedError(
+            forKey: .createdAt,
+            in: container,
+            debugDescription: "Unsupported history date format."
+        )
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(type, forKey: .type)
+        try container.encode(secretId, forKey: .secretId)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(reason, forKey: .reason)
+    }
 }
 
 enum AuditLogEntryType: String, Codable, Equatable {
@@ -296,5 +343,48 @@ struct APIProblemResponse: Codable {
 
     var displayMessage: String {
         message ?? detail ?? title ?? "Unbekannter API-Fehler"
+    }
+}
+
+private struct ServerDatePayload: Codable {
+    let date: String
+    let timezoneType: Int?
+    let timezone: String?
+
+    enum CodingKeys: String, CodingKey {
+        case date
+        case timezoneType = "timezone_type"
+        case timezone
+    }
+}
+
+private enum FlexibleDateParser {
+    private static let iso8601WithFractionalSeconds: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    private static let iso8601: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
+    static func parseISO8601(_ string: String) -> Date? {
+        iso8601WithFractionalSeconds.date(from: string) ?? iso8601.date(from: string)
+    }
+
+    static func parseServerDate(_ payload: ServerDatePayload) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSSSSS"
+
+        if let timezoneIdentifier = payload.timezone,
+           let timeZone = TimeZone(identifier: timezoneIdentifier) {
+            formatter.timeZone = timeZone
+        }
+
+        return formatter.date(from: payload.date)
     }
 }

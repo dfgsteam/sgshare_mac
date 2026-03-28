@@ -132,8 +132,33 @@ struct ShareAPIClient {
 
         guard (200 ... 299).contains(httpResponse.statusCode) else {
             let message = (try? JSONDecoder().decode(APIProblemResponse.self, from: data).displayMessage)
+                ?? extractServerMessage(from: data)
             throw ShareClientError.serverError(httpResponse.statusCode, message ?? "HTTP \(httpResponse.statusCode)")
         }
+    }
+
+    private func extractServerMessage(from data: Data) -> String? {
+        let body = String(decoding: data, as: UTF8.self)
+
+        if let titleRange = body.range(of: "<title>"),
+           let endTitleRange = body.range(of: "</title>") {
+            let title = String(body[titleRange.upperBound..<endTitleRange.lowerBound])
+            return cleanupServerMessage(title)
+        }
+
+        let firstLine = body
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+
+        return firstLine.map(cleanupServerMessage)
+    }
+
+    private func cleanupServerMessage(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func endpointURL(root: URL, path: String) -> URL {
@@ -196,7 +221,7 @@ enum ShareClientError: LocalizedError {
         case 429:
             return "Zu viele Anfragen in kurzer Zeit. Bitte warte einen Moment und versuche es erneut."
         case 500:
-            return "Der Server konnte die Anfrage intern nicht verarbeiten. Bitte später erneut versuchen."
+            return "Der Server konnte die Anfrage intern nicht verarbeiten. \(fallback)"
         default:
             return fallback
         }

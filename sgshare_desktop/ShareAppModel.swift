@@ -94,9 +94,10 @@ final class ShareAppModel {
         guard !hasLoaded else { return }
         hasLoaded = true
 
+        records = loadRecordsFromDisk()
+        selectedRecordID = records.first?.id
+
         do {
-            records = try loadRecordsFromDisk()
-            selectedRecordID = records.first?.id
             try persistStructuredHistory()
         } catch {
             presentedError = error.localizedDescription
@@ -232,7 +233,7 @@ final class ShareAppModel {
             lastHistorySyncStatus = "Synchronisiert: \(Date().formatted(date: .numeric, time: .shortened))"
         } catch {
             isLoadingHistory = false
-            lastHistorySyncStatus = "Fehler: \(Date().formatted(date: .numeric, time: .shortened))"
+            lastHistorySyncStatus = "Fehler: \(error.localizedDescription)"
             presentUserFacingError(error)
         }
     }
@@ -498,15 +499,56 @@ final class ShareAppModel {
         return url
     }
 
-    private func loadRecordsFromDisk() throws -> [ShareRecord] {
-        guard FileManager.default.fileExists(atPath: storageURL.path()) else {
+    private func loadRecordsFromDisk() -> [ShareRecord] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        if let data = try? Data(contentsOf: storageURL), !data.isEmpty {
+            if let records = try? decoder.decode([ShareRecord].self, from: data) {
+                return sortByCreationDate(records)
+            }
+
+            let recoveredRecords = decodeRecordsLossy(from: data, decoder: decoder)
+            if !recoveredRecords.isEmpty {
+                return sortByCreationDate(recoveredRecords)
+            }
+        }
+
+        let recordsFromSecretFiles = loadRecordsFromSecretsDirectory(decoder: decoder)
+        return sortByCreationDate(recordsFromSecretFiles)
+    }
+
+    private func decodeRecordsLossy(from data: Data, decoder: JSONDecoder) -> [ShareRecord] {
+        guard let rawArray = try? JSONSerialization.jsonObject(with: data) as? [Any] else {
             return []
         }
 
-        let data = try Data(contentsOf: storageURL)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode([ShareRecord].self, from: data)
+        var records: [ShareRecord] = []
+
+        for item in rawArray where JSONSerialization.isValidJSONObject(item) {
+            guard let itemData = try? JSONSerialization.data(withJSONObject: item),
+                  let record = try? decoder.decode(ShareRecord.self, from: itemData) else {
+                continue
+            }
+            records.append(record)
+        }
+
+        return records
+    }
+
+    private func loadRecordsFromSecretsDirectory(decoder: JSONDecoder) -> [ShareRecord] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: secretsDirectoryURL, includingPropertiesForKeys: nil)) ?? []
+
+        return urls
+            .filter { $0.pathExtension == "json" }
+            .compactMap { url in
+                guard let data = try? Data(contentsOf: url) else { return nil }
+                return try? decoder.decode(ShareRecord.self, from: data)
+            }
+    }
+
+    private func sortByCreationDate(_ records: [ShareRecord]) -> [ShareRecord] {
+        records.sorted { $0.createdAt > $1.createdAt }
     }
 
     private func saveRecordsToDisk() throws {

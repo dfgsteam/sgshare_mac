@@ -1,9 +1,11 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct ComposeShareView: View {
     @Environment(ShareAppModel.self) private var model
     @State private var isImportingFiles = false
+    @State private var isDropTargeted = false
 
     var body: some View {
         ScrollView {
@@ -44,11 +46,58 @@ struct ComposeShareView: View {
 
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("Dateien per Drag & Drop", systemImage: "tray.and.arrow.down")
+                                .font(.subheadline.weight(.medium))
+
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(
+                                    isDropTargeted ? Color.accentColor : Color.secondary.opacity(0.35),
+                                    style: StrokeStyle(lineWidth: 1.5, dash: [6])
+                                )
+                                .background(
+                                    (isDropTargeted ? Color.accentColor.opacity(0.12) : Color.clear),
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                )
+                                .frame(minHeight: 92)
+                                .overlay {
+                                    VStack(spacing: 6) {
+                                        Image(systemName: "doc.badge.plus")
+                                            .font(.title3)
+                                            .foregroundStyle(.secondary)
+
+                                        Text("Dateien hier ablegen")
+                                            .font(.subheadline)
+
+                                        Text("Alternativ über den Button auswählen")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .padding(.horizontal, 8)
+                                }
+                                .dropDestination(for: URL.self) { urls, _ in
+                                    let fileURLs = urls.filter { $0.isFileURL }
+                                    guard !fileURLs.isEmpty else { return false }
+                                    model.addDraftFiles(fileURLs)
+                                    return true
+                                } isTargeted: { targeted in
+                                    isDropTargeted = targeted
+                                }
+                        }
+
                         HStack {
                             Text(fileSummary)
                                 .foregroundStyle(model.draft.selectedFiles.isEmpty ? .secondary : .primary)
 
                             Spacer()
+
+                            if !model.draft.selectedFiles.isEmpty {
+                                Button("Alle entfernen") {
+                                    model.draft.selectedFiles.removeAll()
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.red)
+                            }
 
                             Button("Dateien auswählen") {
                                 isImportingFiles = true
@@ -60,8 +109,14 @@ struct ComposeShareView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 ForEach(model.draft.selectedFiles, id: \.self) { url in
                                     HStack(spacing: 10) {
-                                        Label(url.lastPathComponent, systemImage: "doc")
-                                            .lineLimit(1)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Label(url.lastPathComponent, systemImage: "doc")
+                                                .lineLimit(1)
+
+                                            Text(fileSizeLabel(for: url))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
                                         Spacer()
                                         Button("Entfernen") {
                                             model.removeDraftFile(url)
@@ -104,6 +159,9 @@ struct ComposeShareView: View {
             case .failure(let error):
                 model.presentedError = error.localizedDescription
             }
+        }
+        .task {
+            await model.load()
         }
     }
 
@@ -170,9 +228,23 @@ struct ComposeShareView: View {
                     Text("Erstellt")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(model.lastUploadSummary)
-                        .font(.footnote)
-                        .textSelection(.enabled)
+
+                    HStack(spacing: 8) {
+                        Text(model.lastUploadSummary)
+                            .font(.footnote)
+                            .textSelection(.enabled)
+                            .lineLimit(2)
+
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(model.lastUploadSummary, forType: .string)
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help("Share-Link kopieren")
+                    }
                 }
             }
         }
@@ -239,6 +311,19 @@ struct ComposeShareView: View {
             get: { model.draft.content },
             set: { model.draft.content = $0 }
         )
+    }
+
+    private func fileSizeLabel(for url: URL) -> String {
+        let resourceValues = try? url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
+        if resourceValues?.isDirectory == true {
+            return "Ordner"
+        }
+
+        guard let fileSize = resourceValues?.fileSize else {
+            return "Größe unbekannt"
+        }
+
+        return ByteCountFormatter.string(fromByteCount: Int64(fileSize), countStyle: .file)
     }
 }
 

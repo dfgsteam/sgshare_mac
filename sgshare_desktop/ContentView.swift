@@ -11,10 +11,23 @@ struct ContentView: View {
             List(selection: selectionBinding) {
                 Section("Lokaler Verlauf") {
                     if model.records.isEmpty {
-                        ContentUnavailableView(
-                            "Noch keine Shares",
-                            systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90"
-                        )
+                        ContentUnavailableView {
+                            Label("Noch keine Shares", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90")
+                        } description: {
+                            Text("Erstelle ein neues Secret oder lade ein bestehendes Secret herunter.")
+                        } actions: {
+                            HStack(spacing: 10) {
+                                Button("Secret erstellen") {
+                                    openWindow(id: "composer")
+                                }
+                                .buttonStyle(.borderedProminent)
+
+                                Button("Secret abrufen") {
+                                    openWindow(id: "download")
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
                         .frame(maxWidth: .infinity, minHeight: 180)
                         .listRowInsets(EdgeInsets())
                     } else {
@@ -248,6 +261,10 @@ private struct RecordDetailView: View {
     @Environment(\.openWindow) private var openWindow
 
     let record: ShareRecord
+    @State private var revealShareToken = false
+    @State private var revealDeleteToken = false
+    @State private var revealPassword = false
+    @State private var copyFeedback: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -265,24 +282,39 @@ private struct RecordDetailView: View {
 
             GroupBox("Zugriff") {
                 VStack(alignment: .leading, spacing: 12) {
-                    detailRow("Share-URL", value: model.routedShareURL(for: record.response).absoluteString)
-                    detailRow("Delete-URL", value: model.routedDeleteURL(for: record.response).absoluteString)
-                    detailRow("Secret-ID", value: record.response.id)
-                    detailRow("Share-Token", value: record.response.shareToken)
-                    detailRow("Delete-Token", value: record.response.deleteToken)
-                    detailRow("Passwort", value: record.password ?? "Nicht gesetzt")
+                    urlActionRow(
+                        "Share-URL",
+                        url: model.routedShareURL(for: record.response),
+                        copyMessage: "Share-URL kopiert"
+                    )
+                    urlActionRow(
+                        "Delete-URL",
+                        url: model.routedDeleteURL(for: record.response),
+                        copyMessage: "Delete-URL kopiert"
+                    )
+                    detailRow(
+                        "Secret-ID",
+                        value: record.response.id,
+                        copyValue: record.response.id,
+                        copyMessage: "Secret-ID kopiert"
+                    )
+                    tokenRow(
+                        "Share-Token",
+                        value: record.response.shareToken,
+                        isRevealed: revealShareToken,
+                        onToggleReveal: { revealShareToken.toggle() },
+                        onCopy: { copyWithFeedback(record.response.shareToken, message: "Share-Token kopiert") }
+                    )
+                    tokenRow(
+                        "Delete-Token",
+                        value: record.response.deleteToken,
+                        isRevealed: revealDeleteToken,
+                        onToggleReveal: { revealDeleteToken.toggle() },
+                        onCopy: { copyWithFeedback(record.response.deleteToken, message: "Delete-Token kopiert") }
+                    )
+                    passwordRow("Passwort", value: record.password)
 
                     HStack {
-                        Button("Share-URL kopieren") {
-                            copyToPasteboard(model.routedShareURL(for: record.response).absoluteString)
-                        }
-                        .buttonStyle(.bordered)
-
-                        Button("Delete-URL kopieren") {
-                            copyToPasteboard(model.routedDeleteURL(for: record.response).absoluteString)
-                        }
-                        .buttonStyle(.bordered)
-
                         Button("Abruf vorbereiten") {
                             model.prepareDownloadDraft(from: record.response)
                             openWindow(id: "download")
@@ -296,6 +328,12 @@ private struct RecordDetailView: View {
                         }
                         .buttonStyle(.bordered)
                         .disabled(model.apiKey.isEmpty || model.isLoadingHistory)
+                    }
+
+                    if let copyFeedback {
+                        Text(copyFeedback)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -311,18 +349,27 @@ private struct RecordDetailView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(attachment.filename ?? attachment.id)
                                     .font(.headline)
-                                Text("ID: \(attachment.id)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                copyableMetaLine(
+                                    title: "ID",
+                                    value: attachment.id,
+                                    copyValue: attachment.id,
+                                    copyMessage: "Attachment-ID kopiert"
+                                )
                                 if let url = model.routedAttachmentURL(for: attachment) {
-                                    Text(url.absoluteString)
-                                        .font(.caption2.monospaced())
-                                        .textSelection(.enabled)
+                                    copyableMetaLine(
+                                        title: "Download",
+                                        value: url.absoluteString,
+                                        copyValue: url.absoluteString,
+                                        copyMessage: "Attachment-URL kopiert"
+                                    )
                                 }
                                 if let checksum = attachment.sha512 {
-                                    Text(checksum)
-                                        .font(.caption2.monospaced())
-                                        .textSelection(.enabled)
+                                    copyableMetaLine(
+                                        title: "SHA-512",
+                                        value: checksum,
+                                        copyValue: checksum,
+                                        copyMessage: "Checksumme kopiert"
+                                    )
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -347,15 +394,174 @@ private struct RecordDetailView: View {
         }
     }
 
-    private func detailRow(_ title: String, value: String) -> some View {
+    private func detailRow(
+        _ title: String,
+        value: String,
+        copyValue: String? = nil,
+        copyMessage: String? = nil
+    ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(value)
-                .textSelection(.enabled)
+
+            HStack(alignment: .center, spacing: 8) {
+                Text(value)
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+                    .lineLimit(2)
+
+                if let copyValue, !copyValue.isEmpty {
+                    copyButton {
+                        copyWithFeedback(copyValue, message: copyMessage ?? "Kopiert")
+                    }
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func tokenRow(
+        _ title: String,
+        value: String,
+        isRevealed: Bool,
+        onToggleReveal: @escaping () -> Void,
+        onCopy: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                Text(isRevealed ? value : maskedToken(value))
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+
+                Button(isRevealed ? "Ausblenden" : "Anzeigen", action: onToggleReveal)
+                    .buttonStyle(.bordered)
+
+                copyButton(action: onCopy)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func urlActionRow(_ title: String, url: URL, copyMessage: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                Button("Öffnen") {
+                    NSWorkspace.shared.open(url)
+                }
+                .buttonStyle(.bordered)
+
+                copyButton {
+                    copyWithFeedback(url.absoluteString, message: copyMessage)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func passwordRow(_ title: String, value: String?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if let value, !value.isEmpty {
+                HStack(spacing: 8) {
+                    Text(revealPassword ? value : "*****")
+                        .font(.footnote.monospaced())
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+
+                    Button(revealPassword ? "Ausblenden" : "Anzeigen") {
+                        revealPassword.toggle()
+                    }
+                    .buttonStyle(.bordered)
+
+                    copyButton {
+                        copyWithFeedback(value, message: "Passwort kopiert")
+                    }
+                }
+            } else {
+                Text("Nicht gesetzt")
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func copyableMetaLine(title: String, value: String, copyValue: String, copyMessage: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("\(title): \(value)")
+                .font(.caption2.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .lineLimit(2)
+
+            copyButton {
+                copyWithFeedback(copyValue, message: copyMessage)
+            }
+        }
+    }
+
+    private func copyButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "doc.on.doc")
+                .symbolVariant(.none)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .help("Kopieren")
+    }
+
+    private func maskedToken(_ value: String) -> String {
+        maskValue(value, visibleEdgeCount: 2)
+    }
+
+    private func redactedURLString(_ url: URL) -> String {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url.absoluteString
+        }
+
+        var pathComponents = components.path.split(separator: "/").map(String.init)
+        guard let lastComponent = pathComponents.last else {
+            return url.absoluteString
+        }
+
+        let tokenComponents = lastComponent.split(separator: ".", maxSplits: 1).map(String.init)
+        guard tokenComponents.count == 2 else {
+            return url.absoluteString
+        }
+
+        let secretId = tokenComponents[0]
+        let token = tokenComponents[1]
+        pathComponents[pathComponents.count - 1] = "\(secretId).\(maskValue(token, visibleEdgeCount: 2))"
+        components.path = "/" + pathComponents.joined(separator: "/")
+
+        return components.url?.absoluteString ?? url.absoluteString
+    }
+
+    private func maskValue(_ value: String, visibleEdgeCount: Int) -> String {
+        guard !value.isEmpty else { return "" }
+
+        let requiredCount = visibleEdgeCount * 2
+        guard value.count > requiredCount else {
+            return String(repeating: "•", count: max(1, value.count))
+        }
+
+        let start = value.prefix(visibleEdgeCount)
+        let end = value.suffix(visibleEdgeCount)
+        let middleCount = max(6, value.count - requiredCount)
+        return "\(start)\(String(repeating: "•", count: middleCount))\(end)"
     }
 
     private func formattedTTL(_ ttl: Int) -> String {
@@ -368,6 +574,18 @@ private struct RecordDetailView: View {
     private func copyToPasteboard(_ string: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(string, forType: .string)
+    }
+
+    private func copyWithFeedback(_ string: String, message: String) {
+        copyToPasteboard(string)
+        copyFeedback = message
+
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if copyFeedback == message {
+                copyFeedback = nil
+            }
+        }
     }
 }
 

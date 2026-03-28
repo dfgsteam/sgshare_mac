@@ -86,6 +86,9 @@ struct SecretDownloadView: View {
             }
         }
         .padding(24)
+        .task {
+            await model.load()
+        }
     }
 
     private var header: some View {
