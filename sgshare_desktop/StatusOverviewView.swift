@@ -15,22 +15,20 @@ struct StatusOverviewView: View {
             VStack(alignment: .leading, spacing: 20) {
                 headerCard
 
-                GroupBox("Unterbereiche: Offen") {
+                SectionCard("Offen", systemImage: "checkmark.circle") {
                     LazyVGrid(columns: columns, spacing: 14) {
                         ForEach(openStatuses) { status in
                             statusCard(for: status)
                         }
                     }
-                    .padding(.top, 4)
                 }
 
-                GroupBox("Unterbereiche: Nicht mehr offen") {
+                SectionCard("Nicht mehr offen", systemImage: "xmark.circle") {
                     LazyVGrid(columns: columns, spacing: 14) {
                         ForEach(closedStatuses) { status in
                             statusCard(for: status)
                         }
                     }
-                    .padding(.top, 4)
                 }
             }
             .padding(24)
@@ -41,30 +39,17 @@ struct StatusOverviewView: View {
     }
 
     private var headerCard: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.blue.opacity(0.16), Color.cyan.opacity(0.08)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-
+        SectionCard("Status-Übersicht", systemImage: "chart.bar.doc.horizontal") {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Status-Übersicht")
-                    .font(.title2.bold())
+                SubtleNote(text: "Anzahl lokaler Einträge je Status aus der Audit-History.")
 
-                Text("Anzahl lokaler Einträge je Status aus der Audit-History.")
-                    .foregroundStyle(.secondary)
-
-                HStack(spacing: 12) {
+                MetricStrip {
                     summaryMetric("Gesamt", value: "\(model.records.count)")
                     summaryMetric("Offen", value: "\(model.activeRecordCount)")
                     summaryMetric("Nicht mehr offen", value: "\(model.deletedRecordCount)")
                 }
 
-                HStack(spacing: 12) {
+                MetricStrip {
                     summaryMetric("Geöffnet", value: "\(model.openedRecordCount)")
                     summaryMetric("Verfallen", value: "\(model.expiredRecordCount)")
                 }
@@ -83,22 +68,11 @@ struct StatusOverviewView: View {
                     .buttonStyle(.bordered)
                 }
             }
-            .padding(18)
         }
-        .frame(maxWidth: .infinity)
     }
 
     private func summaryMetric(_ title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.title3.weight(.semibold))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        MetricItem(title: title, value: value)
     }
 
     private func statusCard(for status: ShareRecordStatus) -> some View {

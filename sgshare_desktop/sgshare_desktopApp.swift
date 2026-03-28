@@ -10,19 +10,90 @@ import SwiftUI
 
 private enum ShareBranding {
     static let symbolName = "square.and.arrow.up.circle.fill"
+
+    static func appIconImage(size: CGFloat = 1024) -> NSImage {
+        let canvasSize = NSSize(width: size, height: size)
+        let image = NSImage(size: canvasSize)
+
+        image.lockFocus()
+        defer { image.unlockFocus() }
+
+        NSColor.clear.setFill()
+        NSBezierPath(rect: NSRect(origin: .zero, size: canvasSize)).fill()
+
+        let iconRect = NSRect(x: size * 0.06, y: size * 0.06, width: size * 0.88, height: size * 0.88)
+        let iconCorner = size * 0.22
+        let iconPath = NSBezierPath(roundedRect: iconRect, xRadius: iconCorner, yRadius: iconCorner)
+
+        let baseGradient = NSGradient(colors: [
+            NSColor(calibratedRed: 0.77, green: 0.73, blue: 0.98, alpha: 1.0),
+            NSColor(calibratedRed: 0.57, green: 0.49, blue: 0.90, alpha: 1.0),
+            NSColor(calibratedRed: 0.42, green: 0.35, blue: 0.78, alpha: 1.0)
+        ])!
+        baseGradient.draw(in: iconPath, angle: -45)
+
+        let topGlossPath = NSBezierPath(roundedRect: iconRect.insetBy(dx: size * 0.01, dy: size * 0.01), xRadius: iconCorner * 0.95, yRadius: iconCorner * 0.95)
+        let topGloss = NSGradient(colors: [
+            NSColor.white.withAlphaComponent(0.42),
+            NSColor.white.withAlphaComponent(0.05),
+            NSColor.clear
+        ])!
+        topGloss.draw(in: topGlossPath, angle: 90)
+
+        let outerStroke = NSBezierPath(roundedRect: iconRect, xRadius: iconCorner, yRadius: iconCorner)
+        NSColor.white.withAlphaComponent(0.45).setStroke()
+        outerStroke.lineWidth = size * 0.014
+        outerStroke.stroke()
+
+        let innerStrokeRect = iconRect.insetBy(dx: size * 0.03, dy: size * 0.03)
+        let innerStroke = NSBezierPath(roundedRect: innerStrokeRect, xRadius: iconCorner * 0.78, yRadius: iconCorner * 0.78)
+        NSColor.black.withAlphaComponent(0.16).setStroke()
+        innerStroke.lineWidth = size * 0.008
+        innerStroke.stroke()
+
+        let glyphRect = NSRect(x: size * 0.26, y: size * 0.21, width: size * 0.48, height: size * 0.52)
+        let squareRect = NSRect(
+            x: glyphRect.minX,
+            y: glyphRect.minY,
+            width: glyphRect.width,
+            height: glyphRect.height * 0.55
+        )
+
+        let squarePath = NSBezierPath(
+            roundedRect: squareRect,
+            xRadius: size * 0.055,
+            yRadius: size * 0.055
+        )
+        NSColor.white.withAlphaComponent(0.97).setStroke()
+        squarePath.lineWidth = size * 0.04
+        squarePath.stroke()
+
+        let shaftPath = NSBezierPath()
+        shaftPath.move(to: NSPoint(x: glyphRect.midX, y: squareRect.maxY - size * 0.02))
+        shaftPath.line(to: NSPoint(x: glyphRect.midX, y: glyphRect.maxY))
+        shaftPath.lineWidth = size * 0.045
+        shaftPath.lineCapStyle = .round
+        shaftPath.lineJoinStyle = .round
+        NSColor.white.withAlphaComponent(0.98).setStroke()
+        shaftPath.stroke()
+
+        let arrowPath = NSBezierPath()
+        arrowPath.move(to: NSPoint(x: glyphRect.midX - size * 0.095, y: glyphRect.maxY - size * 0.09))
+        arrowPath.line(to: NSPoint(x: glyphRect.midX, y: glyphRect.maxY + size * 0.02))
+        arrowPath.line(to: NSPoint(x: glyphRect.midX + size * 0.095, y: glyphRect.maxY - size * 0.09))
+        arrowPath.lineWidth = size * 0.045
+        arrowPath.lineCapStyle = .round
+        arrowPath.lineJoinStyle = .round
+        NSColor.white.withAlphaComponent(0.98).setStroke()
+        arrowPath.stroke()
+
+        return image
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard let symbolImage = NSImage(
-            systemSymbolName: ShareBranding.symbolName,
-            accessibilityDescription: "sgShare"
-        ) else {
-            return
-        }
-
-        symbolImage.size = NSSize(width: 512, height: 512)
-        NSApplication.shared.applicationIconImage = symbolImage
+        NSApplication.shared.applicationIconImage = ShareBranding.appIconImage(size: 1024)
     }
 }
 
@@ -35,30 +106,39 @@ struct sgshare_desktopApp: App {
         WindowGroup {
             ContentView()
                 .environment(model)
+                .containerBackground(.regularMaterial, for: .window)
         }
         .defaultSize(width: 1180, height: 760)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
 
         WindowGroup("Teilen", id: "composer") {
             ComposeShareView()
                 .environment(model)
+                .containerBackground(.thinMaterial, for: .window)
         }
         .defaultSize(width: 720, height: 760)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
 
         WindowGroup("Download", id: "download") {
             SecretDownloadView()
                 .environment(model)
+                .containerBackground(.thinMaterial, for: .window)
         }
         .defaultSize(width: 560, height: 360)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
 
         WindowGroup("Status", id: "status") {
             StatusOverviewView()
                 .environment(model)
+                .containerBackground(.regularMaterial, for: .window)
         }
         .defaultSize(width: 980, height: 700)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
 
         Settings {
             SettingsView()
                 .environment(model)
+                .containerBackground(.thinMaterial, for: .window)
         }
 
         MenuBarExtra {
@@ -167,6 +247,13 @@ private struct MenuBarMenu: View {
         }
         .padding(12)
         .frame(width: 320)
+        .background(
+            LinearGradient(
+                colors: [Color.accentColor.opacity(0.12), Color.clear],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
         .onTapGesture {
             NSApp.activate(ignoringOtherApps: true)
         }

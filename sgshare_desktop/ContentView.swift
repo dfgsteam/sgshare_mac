@@ -8,69 +8,40 @@ struct ContentView: View {
     @Environment(\.openSettings) private var openSettings
     @State private var showingStatusOverview = false
     @State private var didApplyInitialViewSelection = false
+    @State private var searchText = ""
     private let statusSelectionID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
 
     var body: some View {
         NavigationSplitView {
             List(selection: selectionBinding) {
-                Section("Übersicht") {
+                Section {
                     StatusRow()
                         .tag(statusSelectionID)
+                } header: {
+                    Text("Übersicht")
+                } footer: {
+                    Text(model.historySummary)
                 }
 
                 Section("Verlauf") {
                     if model.records.isEmpty {
-                        ContentUnavailableView(
-                            "Noch keine Shares",
-                            systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90",
-                            description: Text("Erstelle ein neues Secret oder lade ein bestehendes Secret herunter.")
-                        )
-                        .frame(maxWidth: .infinity, minHeight: 180)
-                        .listRowInsets(EdgeInsets())
+                        EmptyHistoryRow()
                     } else {
-                        ForEach(model.records) { record in
-                            RecordRow(record: record)
-                                .tag(record.id)
-                                .contextMenu {
-                                    Button("Eintrag löschen", role: .destructive) {
-                                        model.deleteRecord(recordID: record.id)
-                                    }
-                                }
-                        }
+                        SidebarRecordRows(records: filteredRecords, deleteRecord: model.deleteRecord(recordID:))
                     }
                 }
             }
+            .listStyle(.sidebar)
+            .searchable(text: $searchText, placement: .sidebar, prompt: "Suchen")
+            .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
             .navigationTitle("sgShare")
             .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button("Upload") {
-                        openWindow(id: "composer")
-                    }
-                    .buttonStyle(.borderedProminent)
-
-                    Button("Download") {
-                        openWindow(id: "download")
-                    }
-                    .buttonStyle(.bordered)
-                }
-
-                ToolbarItemGroup {
-                    Button {
-                        Task {
-                            await model.syncLocalHistoryWithServer()
-                        }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .disabled(model.apiKey.isEmpty || model.isLoadingHistory)
-
-                    Button {
-                        openSettings()
-                    } label: {
-                        Image(systemName: "lock.shield")
-                    }
-                    .help("Einstellungen")
-                }
+                MainToolbar(
+                    model: model,
+                    openComposer: { openWindow(id: "composer") },
+                    openDownloader: { openWindow(id: "download") },
+                    openSettings: { openSettings() }
+                )
             }
         } detail: {
             ScrollView {
@@ -91,6 +62,9 @@ struct ContentView: View {
             }
             .navigationTitle(detailTitle)
         }
+        .navigationSplitViewStyle(.balanced)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .toolbar(removing: .title)
         .task {
             await model.load()
 
@@ -150,6 +124,94 @@ struct ContentView: View {
             }
         )
     }
+
+    private var filteredRecords: [ShareRecord] {
+        let trimmedQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedQuery.isEmpty else { return model.records }
+
+        return model.records.filter { record in
+            let haystacks = [
+                record.title,
+                record.contentPreview,
+                record.fileNames.joined(separator: " "),
+                record.status.label
+            ]
+
+            return haystacks.contains { value in
+                value.localizedCaseInsensitiveContains(trimmedQuery)
+            }
+        }
+    }
+}
+
+private struct MainToolbar: ToolbarContent {
+    let model: ShareAppModel
+    let openComposer: () -> Void
+    let openDownloader: () -> Void
+    let openSettings: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button(action: openComposer) {
+                Image(systemName: "plus")
+            }
+            .help("Neues Secret")
+
+            Button(action: openDownloader) {
+                Image(systemName: "square.and.arrow.down")
+            }
+            .help("Secret abrufen")
+        }
+
+        ToolbarSpacer(.fixed)
+
+        ToolbarItemGroup(placement: .automatic) {
+            Button {
+                Task {
+                    await model.syncLocalHistoryWithServer()
+                }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .disabled(model.apiKey.isEmpty || model.isLoadingHistory)
+            .help("History synchronisieren")
+
+            Button(action: openSettings) {
+                Image(systemName: "gearshape")
+            }
+            .help("Einstellungen")
+        }
+    }
+}
+
+private struct EmptyHistoryRow: View {
+    var body: some View {
+        ContentUnavailableView(
+            "Noch keine Shares",
+            systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90",
+            description: Text("Erstelle ein neues Secret oder lade ein bestehendes Secret herunter.")
+        )
+        .frame(maxWidth: .infinity, minHeight: 180)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+    }
+}
+
+private struct SidebarRecordRows: View {
+    let records: [ShareRecord]
+    let deleteRecord: (UUID) -> Void
+
+    var body: some View {
+        ForEach(records) { record in
+            RecordRow(record: record)
+                .tag(record.id)
+                .contextMenu {
+                    Button("Eintrag löschen", role: .destructive) {
+                        deleteRecord(record.id)
+                    }
+                }
+        }
+    }
 }
 
 private struct WelcomeDetailView: View {
@@ -161,20 +223,16 @@ private struct WelcomeDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Dateien und Texte sicher teilen")
-                .font(.largeTitle.bold())
+            PageHeader(
+                title: "Dateien und Texte sicher teilen",
+                subtitle: "Erstelle neue Secrets, lade bestehende Inhalte herunter und prüfe den lokalen Verlauf direkt in der App."
+            )
 
-            Text("Erstelle neue Secrets, lade bestehende Inhalte herunter und prüfe den lokalen Verlauf direkt in der App.")
-                .foregroundStyle(.secondary)
-
-            GroupBox("Status") {
+            SectionCard("Status", systemImage: "chart.bar.doc.horizontal") {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(model.historySummary)
-                    Text("History-Status: \(model.lastHistorySyncStatus)")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    SubtleNote(text: "History-Status: \(model.lastHistorySyncStatus)")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             HStack(spacing: 12) {
@@ -194,25 +252,23 @@ private struct WelcomeDetailView: View {
 
 private struct StatusRow: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+        HStack(spacing: 10) {
+            Image(systemName: "chart.bar.doc.horizontal")
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+
+            VStack(alignment: .leading, spacing: 2) {
                 Text("Status")
-                    .font(.headline)
+                    .font(.body.weight(.medium))
                     .lineLimit(1)
 
-                Spacer()
-
-                Image(systemName: "chart.bar.doc.horizontal")
+                Text("Übersicht und Statusverteilung")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-
-            Text("Übersicht über lokale Secrets und Statusverteilung")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 3)
     }
 }
 
@@ -220,66 +276,46 @@ private struct RecordRow: View {
     let record: ShareRecord
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(record.title)
-                    .font(.headline)
-                    .lineLimit(1)
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: record.status.sidebarSymbol)
+                .foregroundStyle(record.status.sidebarColor)
+                .frame(width: 18)
 
-                Spacer()
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(record.title)
+                        .font(.body.weight(.medium))
+                        .lineLimit(1)
 
-                Text(record.createdAt.formatted(date: .numeric, time: .shortened))
+                    Spacer(minLength: 8)
+
+                    Text(record.createdAt.formatted(date: .numeric, time: .shortened))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Text(sidebarMetadata)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-
-            HStack(spacing: 8) {
-                statusTag(record.status)
-                rowTag(formattedTTL(record.ttl))
-
-                if record.passwordProtected {
-                    rowTag("Passwort")
-                }
-
-                if !record.fileNames.isEmpty {
-                    rowTag("\(record.fileNames.count) Dateien")
-                }
-            }
-
-            Text(record.contentPreview)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 3)
     }
 
-    private func rowTag(_ value: String) -> some View {
-        Text(value)
-            .font(.caption2)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
-    }
+    private var sidebarMetadata: String {
+        var parts = [record.status.label, formattedTTL(record.ttl)]
 
-    private func statusTag(_ status: ShareRecordStatus) -> some View {
-        Text(status.label)
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .foregroundStyle(statusColor(status))
-            .background(statusColor(status).opacity(0.16), in: Capsule())
-    }
-
-    private func statusColor(_ status: ShareRecordStatus) -> Color {
-        switch status {
-        case .created:
-            .green
-        case .revealed, .downloaded:
-            .orange
-        case .deletedManual, .deletedOneTime, .deletedExpired:
-            .red
+        if record.passwordProtected {
+            parts.append("Passwort")
         }
+
+        if !record.fileNames.isEmpty {
+            parts.append("\(record.fileNames.count) Datei\(record.fileNames.count == 1 ? "" : "en")")
+        }
+
+        return parts.joined(separator: "  •  ")
     }
 
     private func formattedTTL(_ ttl: Int) -> String {
@@ -287,6 +323,36 @@ private struct RecordRow: View {
             return preset.label
         }
         return "\(ttl)s"
+    }
+}
+
+private extension ShareRecordStatus {
+    var sidebarSymbol: String {
+        switch self {
+        case .created:
+            "checkmark.circle"
+        case .revealed:
+            "eye"
+        case .downloaded:
+            "arrow.down.circle"
+        case .deletedManual:
+            "trash"
+        case .deletedOneTime:
+            "timer"
+        case .deletedExpired:
+            "clock.badge.xmark"
+        }
+    }
+
+    var sidebarColor: Color {
+        switch self {
+        case .created:
+            .green
+        case .revealed, .downloaded:
+            .orange
+        case .deletedManual, .deletedOneTime, .deletedExpired:
+            .red
+        }
     }
 }
 
@@ -843,63 +909,40 @@ private struct OverviewCard: View {
     let record: ShareRecord
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(record.title)
-                        .font(.largeTitle.weight(.semibold))
+        SectionCard("Übersicht", systemImage: "doc.text") {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(record.title)
+                            .font(.largeTitle.weight(.semibold))
 
-                    HStack(spacing: 8) {
-                        statusBadge
-                        summaryPill(text: formattedTTL(record.ttl), systemImage: "timer")
-                        if record.passwordProtected {
-                            summaryPill(text: "Passwort", systemImage: "key")
-                        }
-                        if !record.fileNames.isEmpty {
-                            summaryPill(text: "\(record.fileNames.count) Dateien", systemImage: "paperclip")
+                        HStack(spacing: 8) {
+                            statusBadge
+                            summaryPill(text: formattedTTL(record.ttl), systemImage: "timer")
+                            if record.passwordProtected {
+                                summaryPill(text: "Passwort", systemImage: "key")
+                            }
+                            if !record.fileNames.isEmpty {
+                                summaryPill(text: "\(record.fileNames.count) Dateien", systemImage: "paperclip")
+                            }
                         }
                     }
+
+                    Spacer()
                 }
 
-                Spacer()
-            }
-
-            LazyVGrid(
-                columns: [
-                    GridItem(.adaptive(minimum: 140, maximum: 240), spacing: 12, alignment: .top)
-                ],
-                alignment: .leading,
-                spacing: 12
-            ) {
-                metric("Erstellt", record.createdAt.formatted(date: .abbreviated, time: .shortened))
-                metric("Ablauf", record.response.expiresAt.formatted(date: .abbreviated, time: .shortened))
-                metric("Text", record.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Nein" : "Ja")
-                metric("One-Time", record.oneTime ? "Ja" : "Nein")
+                MetricStrip {
+                    metric("Erstellt", record.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    metric("Ablauf", record.response.expiresAt.formatted(date: .abbreviated, time: .shortened))
+                    metric("Text", record.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Nein" : "Ja")
+                    metric("One-Time", record.oneTime ? "Ja" : "Nein")
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(22)
-        .background(
-            LinearGradient(
-                colors: [Color.accentColor.opacity(0.14), Color.accentColor.opacity(0.05)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.body.weight(.medium))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.white.opacity(0.4), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        MetricItem(title: title, value: value)
     }
 
     private var statusBadge: some View {
@@ -939,19 +982,10 @@ private struct DetailCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label(title, systemImage: systemImage)
-                .font(.headline)
-
+        SectionCard(title, systemImage: systemImage) {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(18)
-        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color(nsColor: .separatorColor).opacity(0.4), lineWidth: 1)
-        )
     }
 }
 

@@ -9,6 +9,12 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             settingsHeader
 
+            MetricStrip {
+                MetricItem(title: "API", value: model.apiRootURLString)
+                MetricItem(title: "Public URL", value: model.publicBaseURLString)
+                MetricItem(title: "History", value: model.records.isEmpty ? "Leer" : "\(model.records.count) Einträge")
+            }
+
             Form {
                 Section("Credits") {
                     LabeledContent("Autor") {
@@ -67,9 +73,7 @@ struct SettingsView: View {
 
                 Section("Link-Rewrite") {
                     TextField("Public Base URL", text: publicBaseURLBinding)
-                    Text("Steuert nur angezeigte Share-Links für Custom Hosting. API-Requests bleiben unverändert.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    SubtleNote(text: "Steuert nur angezeigte Share-Links für Custom Hosting. API-Requests bleiben unverändert.")
                 }
 
                 Section("Verlauf") {
@@ -104,10 +108,9 @@ struct SettingsView: View {
                 }
 
                 Section("Hinweise") {
-                    Text("Standard ist https://share.sgalinski.de/api. Die App ergänzt die Version automatisch zu /v1/... .")
-                    Text("Der Verlauf wird als `history.csv` gespeichert. Jedes Secret liegt zusätzlich als eigene JSON-Datei im Unterordner `secrets`.")
+                    SubtleNote(text: "Standard ist https://share.sgalinski.de/api. Die App ergänzt die Version automatisch zu /v1/... .")
+                    SubtleNote(text: "Der Verlauf wird als `history.csv` gespeichert. Jedes Secret liegt zusätzlich als eigene JSON-Datei im Unterordner `secrets`.")
                 }
-                .foregroundStyle(.secondary)
             }
             .formStyle(.grouped)
         }
@@ -132,12 +135,10 @@ struct SettingsView: View {
     }
 
     private var settingsHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Einstellungen")
-                .font(.largeTitle.bold())
-            Text("API, Link-Rewrite und lokaler Verlauf für sgShare.")
-                .foregroundStyle(.secondary)
-        }
+        PageHeader(
+            title: "Einstellungen",
+            subtitle: "API, Link-Rewrite und lokaler Verlauf für sgShare."
+        )
     }
 
     private var apiKeyBinding: Binding<String> {

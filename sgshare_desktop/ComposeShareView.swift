@@ -13,18 +13,15 @@ struct ComposeShareView: View {
                 header
                 overviewStrip
 
-                GroupBox {
+                SectionCard("Inhalt", systemImage: "text.alignleft") {
                     VStack(alignment: .leading, spacing: 16) {
                         TextField("Titel für den Verlauf", text: titleBinding)
+                            .textFieldStyle(.roundedBorder)
                         editor
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 4)
-                } label: {
-                    Label("Inhalt", systemImage: "text.alignleft")
                 }
 
-                GroupBox {
+                SectionCard("Optionen", systemImage: "slider.horizontal.3") {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .top, spacing: 12) {
                             Picker("Ablauf", selection: ttlBinding) {
@@ -40,12 +37,9 @@ struct ComposeShareView: View {
 
                         Toggle("Nach erstem Abruf löschen", isOn: oneTimeBinding)
                     }
-                    .padding(.top, 4)
-                } label: {
-                    Label("Optionen", systemImage: "slider.horizontal.3")
                 }
 
-                GroupBox {
+                SectionCard("Anhänge", systemImage: "paperclip") {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
                             Label("Dateien per Drag & Drop", systemImage: "tray.and.arrow.down")
@@ -128,21 +122,15 @@ struct ComposeShareView: View {
                             }
                         }
                     }
-                    .padding(.top, 4)
-                } label: {
-                    Label("Anhänge", systemImage: "paperclip")
                 }
 
-                GroupBox {
+                SectionCard("Zusammenfassung", systemImage: "checklist") {
                     VStack(alignment: .leading, spacing: 8) {
                         summaryRow("Titel", value: model.draft.normalizedTitle)
                         summaryRow("Ablauf", value: model.draft.ttlPreset.label)
                         summaryRow("Inhalt", value: model.draft.trimmedContent.isEmpty ? "Kein Text" : "\(model.draft.trimmedContent.count) Zeichen")
                         summaryRow("Dateien", value: "\(model.draft.selectedFiles.count)")
                     }
-                    .padding(.top, 4)
-                } label: {
-                    Label("Zusammenfassung", systemImage: "checklist")
                 }
 
                 footer
@@ -168,24 +156,19 @@ struct ComposeShareView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Neues Secret erstellen")
-                .font(.largeTitle.bold())
-
-            Text("Text, Dateien oder beides in einem Schritt hochladen. Der Upload nutzt die konfigurierte API und zeigt danach direkt den erzeugten Share-Link.")
-                .foregroundStyle(.secondary)
-        }
+        PageHeader(
+            title: "Neues Secret erstellen",
+            subtitle: "Text, Dateien oder beides in einem Schritt hochladen. Der Upload nutzt die konfigurierte API und zeigt danach direkt den erzeugten Share-Link."
+        )
     }
 
     private var overviewStrip: some View {
-        HStack(spacing: 12) {
+        MetricStrip {
             overviewMetric("TTL", value: model.draft.ttlPreset.label)
             overviewMetric("Dateien", value: "\(model.draft.selectedFiles.count)")
             overviewMetric("Passwort", value: model.draft.password.isEmpty ? "Nein" : "Ja")
             overviewMetric("One-Time", value: model.draft.oneTime ? "Ja" : "Nein")
         }
-        .padding(16)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var editor: some View {
@@ -198,6 +181,10 @@ struct ComposeShareView: View {
                 .frame(minHeight: 180)
                 .padding(8)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color(nsColor: .separatorColor).opacity(0.4), lineWidth: 1)
+                )
 
             Text(model.draft.trimmedContent.isEmpty ? "Optional. Du kannst auch nur Dateien teilen." : "\(model.draft.trimmedContent.count) Zeichen")
                 .font(.caption)
@@ -214,9 +201,7 @@ struct ComposeShareView: View {
                     ProgressView("Secret wird erstellt …")
                         .controlSize(.small)
                 } else {
-                    Text(uploadHint)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    SubtleNote(text: uploadHint)
                 }
 
                 Spacer()
@@ -292,14 +277,7 @@ struct ComposeShareView: View {
     }
 
     private func overviewMetric(_ title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.headline)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        MetricItem(title: title, value: value)
     }
 
     private var titleBinding: Binding<String> {
