@@ -5,35 +5,39 @@ struct ContentView: View {
     @Environment(ShareAppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @State private var showingStatusOverview = false
 
     var body: some View {
         NavigationSplitView {
             List(selection: selectionBinding) {
-                Section("Lokaler Verlauf") {
-                    if model.records.isEmpty {
-                        ContentUnavailableView {
-                            Label("Noch keine Shares", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90")
-                        } description: {
-                            Text("Erstelle ein neues Secret oder lade ein bestehendes Secret herunter.")
-                        } actions: {
-                            HStack(spacing: 10) {
-                                Button("Secret erstellen") {
-                                    openWindow(id: "composer")
-                                }
-                                .buttonStyle(.borderedProminent)
+                Section("Übersicht") {
+                    Button {
+                        showingStatusOverview = true
+                        model.selectedRecordID = nil
+                    } label: {
+                        Label("Status", systemImage: "chart.bar.doc.horizontal")
+                    }
+                    .buttonStyle(.plain)
+                }
 
-                                Button("Secret abrufen") {
-                                    openWindow(id: "download")
-                                }
-                                .buttonStyle(.bordered)
-                            }
-                        }
+                Section("Verlauf") {
+                    if model.records.isEmpty {
+                        ContentUnavailableView(
+                            "Noch keine Shares",
+                            systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90",
+                            description: Text("Erstelle ein neues Secret oder lade ein bestehendes Secret herunter.")
+                        )
                         .frame(maxWidth: .infinity, minHeight: 180)
                         .listRowInsets(EdgeInsets())
                     } else {
                         ForEach(model.records) { record in
                             RecordRow(record: record)
                                 .tag(record.id)
+                                .contextMenu {
+                                    Button("Eintrag löschen", role: .destructive) {
+                                        model.deleteRecord(recordID: record.id)
+                                    }
+                                }
                         }
                     }
                 }
@@ -41,37 +45,23 @@ struct ContentView: View {
             .navigationTitle("sgShare")
             .toolbar {
                 ToolbarItemGroup {
-                    Button {
+                    Button("Erstellen") {
                         openWindow(id: "composer")
-                    } label: {
-                        Label("Erstellen", systemImage: "plus.circle")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut("n")
 
-                    Button {
+                    Button("Abrufen") {
                         openWindow(id: "download")
-                    } label: {
-                        Label("Abrufen", systemImage: "arrow.down.circle")
                     }
-                    .buttonStyle(.bordered)
 
                     Button {
                         Task {
                             await model.syncLocalHistoryWithServer()
                         }
                     } label: {
-                        Label("Aktualisieren", systemImage: "arrow.clockwise")
+                        Image(systemName: "arrow.clockwise")
                     }
-                    .labelStyle(.iconOnly)
                     .disabled(model.apiKey.isEmpty || model.isLoadingHistory)
-                }
 
-                ToolbarItem(placement: .primaryAction) {
-                    ToolbarDropShareView()
-                }
-
-                ToolbarItem(placement: .automatic) {
                     Button {
                         openSettings()
                     } label: {
@@ -83,22 +73,29 @@ struct ContentView: View {
         } detail: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if let record = model.selectedRecord {
+                    if showingStatusOverview {
+                        StatusOverviewView()
+                    } else if let record = model.selectedRecord {
                         RecordDetailView(record: record)
                     } else {
-                        WelcomeDetailView {
-                            openWindow(id: "composer")
-                        } openDownloader: {
-                            openWindow(id: "download")
-                        }
+                        WelcomeDetailView(
+                            openComposer: { openWindow(id: "composer") },
+                            openDownloader: { openWindow(id: "download") },
+                            openStatus: { showingStatusOverview = true }
+                        )
                     }
                 }
                 .padding(24)
             }
-            .navigationTitle(model.selectedRecord?.title ?? "Übersicht")
+            .navigationTitle(detailTitle)
         }
         .task {
             await model.load()
+        }
+        .onChange(of: model.selectedRecordID) {
+            if model.selectedRecordID != nil {
+                showingStatusOverview = false
+            }
         }
         .alert("Fehler", isPresented: errorBinding, presenting: model.presentedError) { _ in
             Button("OK") {
@@ -109,10 +106,20 @@ struct ContentView: View {
         }
     }
 
+    private var detailTitle: String {
+        if showingStatusOverview {
+            return "Status"
+        }
+        return model.selectedRecord?.title ?? "Übersicht"
+    }
+
     private var selectionBinding: Binding<UUID?> {
         Binding(
             get: { model.selectedRecordID },
-            set: { model.selectedRecordID = $0 }
+            set: {
+                showingStatusOverview = false
+                model.selectedRecordID = $0
+            }
         )
     }
 
@@ -133,56 +140,38 @@ private struct WelcomeDetailView: View {
 
     let openComposer: () -> Void
     let openDownloader: () -> Void
+    let openStatus: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Dateien und Texte sicher teilen")
                 .font(.largeTitle.bold())
 
-            Text("Nutze das separate Teilen-Fenster für manuelle Uploads, ziehe Dateien direkt auf die Toolbar für einen Sofort-Share oder lade ein bestehendes Secret über den Download-Flow herunter.")
+            Text("Erstelle neue Secrets, lade bestehende Inhalte herunter und prüfe den lokalen Verlauf direkt in der App.")
                 .foregroundStyle(.secondary)
 
-            Text(model.historySummary)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            Text("History-Status: \(model.lastHistorySyncStatus)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            GroupBox("Status") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(model.historySummary)
+                    Text("History-Status: \(model.lastHistorySyncStatus)")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             HStack(spacing: 12) {
-                Button("Teilen-Fenster öffnen", action: openComposer)
+                Button("Neues Secret", action: openComposer)
                     .buttonStyle(.borderedProminent)
 
-                Button("Secret herunterladen", action: openDownloader)
+                Button("Secret abrufen", action: openDownloader)
+                    .buttonStyle(.bordered)
+
+                Button("Status ansehen", action: openStatus)
                     .buttonStyle(.bordered)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(28)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-}
-
-private struct ToolbarDropShareView: View {
-    @Environment(ShareAppModel.self) private var model
-    @State private var isTargeted = false
-
-    var body: some View {
-        Label("Dateien hier ablegen", systemImage: "tray.and.arrow.down")
-            .labelStyle(.titleAndIcon)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                isTargeted ? Color.accentColor.opacity(0.18) : Color(nsColor: .controlBackgroundColor),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .dropDestination(for: URL.self) { items, _ in
-                model.quickShareDroppedFiles(items)
-                return true
-            } isTargeted: { targeted in
-                isTargeted = targeted
-            }
     }
 }
 
@@ -195,19 +184,23 @@ private struct RecordRow: View {
                 Text(record.title)
                     .font(.headline)
                     .lineLimit(1)
+
                 Spacer()
+
                 Text(record.createdAt.formatted(date: .numeric, time: .shortened))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             HStack(spacing: 8) {
-                tag("TTL \(formattedTTL(record.ttl))")
+                rowTag(formattedTTL(record.ttl))
+
                 if record.passwordProtected {
-                    tag("Passwort")
+                    rowTag("Passwort")
                 }
+
                 if !record.fileNames.isEmpty {
-                    tag("\(record.fileNames.count) Dateien")
+                    rowTag("\(record.fileNames.count) Dateien")
                 }
             }
 
@@ -219,8 +212,8 @@ private struct RecordRow: View {
         .padding(.vertical, 4)
     }
 
-    private func tag(_ title: String) -> some View {
-        Text(title)
+    private func rowTag(_ value: String) -> some View {
+        Text(value)
             .font(.caption2)
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
@@ -232,27 +225,6 @@ private struct RecordRow: View {
             return preset.label
         }
         return "\(ttl)s"
-    }
-}
-
-private struct AuditEntryRow: View {
-    let entry: AuditLogEntry
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(entry.type.displayName) • \(entry.secretId)")
-                .font(.subheadline.weight(.medium))
-
-            Text(entry.createdAt.formatted(date: .numeric, time: .shortened))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            if let reason = entry.reason, !reason.isEmpty {
-                Text(reason)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
     }
 }
 
@@ -274,6 +246,7 @@ private struct RecordDetailView: View {
                 if record.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text("Für dieses Secret wurde kein Text gespeichert.")
                         .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     MarkdownTextView(markdown: record.content)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -282,14 +255,16 @@ private struct RecordDetailView: View {
 
             GroupBox("Zugriff") {
                 VStack(alignment: .leading, spacing: 12) {
-                    urlActionRow(
+                    detailRow(
                         "Share-URL",
-                        url: model.routedShareURL(for: record.response),
+                        value: model.routedShareURL(for: record.response).absoluteString,
+                        copyValue: model.routedShareURL(for: record.response).absoluteString,
                         copyMessage: "Share-URL kopiert"
                     )
-                    urlActionRow(
+                    detailRow(
                         "Delete-URL",
-                        url: model.routedDeleteURL(for: record.response),
+                        value: model.routedDeleteURL(for: record.response).absoluteString,
+                        copyValue: model.routedDeleteURL(for: record.response).absoluteString,
                         copyMessage: "Delete-URL kopiert"
                     )
                     detailRow(
@@ -312,9 +287,9 @@ private struct RecordDetailView: View {
                         onToggleReveal: { revealDeleteToken.toggle() },
                         onCopy: { copyWithFeedback(record.response.deleteToken, message: "Delete-Token kopiert") }
                     )
-                    passwordRow("Passwort", value: record.password)
+                    passwordRow
 
-                    HStack {
+                    HStack(spacing: 12) {
                         Button("Abruf vorbereiten") {
                             model.prepareDownloadDraft(from: record.response)
                             openWindow(id: "download")
@@ -339,59 +314,84 @@ private struct RecordDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            GroupBox("Attachments") {
+            GroupBox("Anhänge") {
                 if record.response.attachments.isEmpty {
                     Text("Keine Attachment-Metadaten vom Server zurückgegeben.")
                         .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(record.response.attachments) { attachment in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(attachment.filename ?? attachment.id)
                                     .font(.headline)
-                                copyableMetaLine(
-                                    title: "ID",
-                                    value: attachment.id,
-                                    copyValue: attachment.id,
-                                    copyMessage: "Attachment-ID kopiert"
-                                )
-                                if let url = model.routedAttachmentURL(for: attachment) {
-                                    copyableMetaLine(
-                                        title: "Download",
-                                        value: url.absoluteString,
-                                        copyValue: url.absoluteString,
-                                        copyMessage: "Attachment-URL kopiert"
-                                    )
-                                }
+
+                                Text("ID: \(attachment.id)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+
                                 if let checksum = attachment.sha512 {
-                                    copyableMetaLine(
-                                        title: "SHA-512",
-                                        value: checksum,
-                                        copyValue: checksum,
-                                        copyMessage: "Checksumme kopiert"
-                                    )
+                                    Text("SHA-512: \(checksum)")
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
 
-            GroupBox("Lokale History") {
-                if record.auditHistory.isEmpty {
-                    Text("Noch keine nachgeladene History für dieses Secret gespeichert.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    VStack(alignment: .leading, spacing: 10) {
+            GroupBox("History") {
+                VStack(alignment: .leading, spacing: 10) {
+                    if record.auditHistory.isEmpty {
+                        Text("Noch keine nachgeladene History für dieses Secret gespeichert.")
+                            .foregroundStyle(.secondary)
+                    } else {
                         ForEach(record.auditHistory) { entry in
                             AuditEntryRow(entry: entry)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var passwordRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Passwort")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                Text(displayedPassword)
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+
+                if record.password != nil {
+                    Button(revealPassword ? "Ausblenden" : "Anzeigen") {
+                        revealPassword.toggle()
+                    }
+                    .buttonStyle(.bordered)
+
+                    copyButton {
+                        if let password = record.password {
+                            copyWithFeedback(password, message: "Passwort kopiert")
                         }
                     }
                 }
             }
         }
+    }
+
+    private var displayedPassword: String {
+        guard let password = record.password, !password.isEmpty else {
+            return "Nicht gesetzt"
+        }
+        return revealPassword ? password : String(repeating: "•", count: max(8, password.count))
     }
 
     private func detailRow(
@@ -405,11 +405,10 @@ private struct RecordDetailView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            HStack(alignment: .center, spacing: 8) {
+            HStack(spacing: 8) {
                 Text(value)
                     .font(.footnote.monospaced())
                     .textSelection(.enabled)
-                    .lineLimit(2)
 
                 if let copyValue, !copyValue.isEmpty {
                     copyButton {
@@ -418,7 +417,6 @@ private struct RecordDetailView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func tokenRow(
@@ -437,7 +435,6 @@ private struct RecordDetailView: View {
                 Text(isRevealed ? value : maskedToken(value))
                     .font(.footnote.monospaced())
                     .textSelection(.enabled)
-                    .lineLimit(1)
 
                 Button(isRevealed ? "Ausblenden" : "Anzeigen", action: onToggleReveal)
                     .buttonStyle(.bordered)
@@ -445,139 +442,24 @@ private struct RecordDetailView: View {
                 copyButton(action: onCopy)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func urlActionRow(_ title: String, url: URL, copyMessage: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 8) {
-                Button("Öffnen") {
-                    NSWorkspace.shared.open(url)
-                }
-                .buttonStyle(.bordered)
-
-                copyButton {
-                    copyWithFeedback(url.absoluteString, message: copyMessage)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func passwordRow(_ title: String, value: String?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            if let value, !value.isEmpty {
-                HStack(spacing: 8) {
-                    Text(revealPassword ? value : "*****")
-                        .font(.footnote.monospaced())
-                        .textSelection(.enabled)
-                        .lineLimit(1)
-
-                    Button(revealPassword ? "Ausblenden" : "Anzeigen") {
-                        revealPassword.toggle()
-                    }
-                    .buttonStyle(.bordered)
-
-                    copyButton {
-                        copyWithFeedback(value, message: "Passwort kopiert")
-                    }
-                }
-            } else {
-                Text("Nicht gesetzt")
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func copyableMetaLine(title: String, value: String, copyValue: String, copyMessage: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(title): \(value)")
-                .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .lineLimit(2)
-
-            copyButton {
-                copyWithFeedback(copyValue, message: copyMessage)
-            }
-        }
     }
 
     private func copyButton(action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: "doc.on.doc")
-                .symbolVariant(.none)
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
-        .help("Kopieren")
     }
 
     private func maskedToken(_ value: String) -> String {
-        maskValue(value, visibleEdgeCount: 2)
-    }
-
-    private func redactedURLString(_ url: URL) -> String {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return url.absoluteString
-        }
-
-        var pathComponents = components.path.split(separator: "/").map(String.init)
-        guard let lastComponent = pathComponents.last else {
-            return url.absoluteString
-        }
-
-        let tokenComponents = lastComponent.split(separator: ".", maxSplits: 1).map(String.init)
-        guard tokenComponents.count == 2 else {
-            return url.absoluteString
-        }
-
-        let secretId = tokenComponents[0]
-        let token = tokenComponents[1]
-        pathComponents[pathComponents.count - 1] = "\(secretId).\(maskValue(token, visibleEdgeCount: 2))"
-        components.path = "/" + pathComponents.joined(separator: "/")
-
-        return components.url?.absoluteString ?? url.absoluteString
-    }
-
-    private func maskValue(_ value: String, visibleEdgeCount: Int) -> String {
-        guard !value.isEmpty else { return "" }
-
-        let requiredCount = visibleEdgeCount * 2
-        guard value.count > requiredCount else {
-            return String(repeating: "•", count: max(1, value.count))
-        }
-
-        let start = value.prefix(visibleEdgeCount)
-        let end = value.suffix(visibleEdgeCount)
-        let middleCount = max(6, value.count - requiredCount)
-        return "\(start)\(String(repeating: "•", count: middleCount))\(end)"
-    }
-
-    private func formattedTTL(_ ttl: Int) -> String {
-        if let preset = TTLPreset.allCases.first(where: { $0.seconds == ttl }) {
-            return preset.label
-        }
-        return "\(ttl) Sekunden"
-    }
-
-    private func copyToPasteboard(_ string: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(string, forType: .string)
+        guard value.count > 4 else { return String(repeating: "•", count: max(1, value.count)) }
+        return "\(value.prefix(2))\(String(repeating: "•", count: max(6, value.count - 4)))\(value.suffix(2))"
     }
 
     private func copyWithFeedback(_ string: String, message: String) {
-        copyToPasteboard(string)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(string, forType: .string)
         copyFeedback = message
 
         Task {
@@ -585,6 +467,21 @@ private struct RecordDetailView: View {
             if copyFeedback == message {
                 copyFeedback = nil
             }
+        }
+    }
+}
+
+private struct AuditEntryRow: View {
+    let entry: AuditLogEntry
+
+    var body: some View {
+        HStack {
+            Text(entry.type.displayName)
+                .font(.subheadline.weight(.medium))
+            Spacer()
+            Text(entry.createdAt.formatted(date: .numeric, time: .shortened))
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 }

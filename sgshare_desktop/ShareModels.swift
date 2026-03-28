@@ -106,7 +106,9 @@ struct SecretDownloadDraft {
 
 struct ShareRecord: Identifiable, Codable, Equatable {
     let id: UUID
-    let title: String
+    var title: String
+    var folder: String?
+    var tags: [String]
     let content: String
     let ttl: Int
     let oneTime: Bool
@@ -128,6 +130,8 @@ struct ShareRecord: Identifiable, Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case id
         case title
+        case folder
+        case tags
         case content
         case contentPreview
         case ttl
@@ -143,6 +147,8 @@ struct ShareRecord: Identifiable, Codable, Equatable {
     init(
         id: UUID,
         title: String,
+        folder: String? = nil,
+        tags: [String] = [],
         content: String,
         ttl: Int,
         oneTime: Bool,
@@ -155,6 +161,8 @@ struct ShareRecord: Identifiable, Codable, Equatable {
     ) {
         self.id = id
         self.title = title
+        self.folder = Self.normalizedFolder(folder)
+        self.tags = Self.normalizedTags(tags)
         self.content = content
         self.ttl = ttl
         self.oneTime = oneTime
@@ -170,6 +178,8 @@ struct ShareRecord: Identifiable, Codable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         title = try container.decode(String.self, forKey: .title)
+        folder = Self.normalizedFolder(try container.decodeIfPresent(String.self, forKey: .folder))
+        tags = Self.normalizedTags(try container.decodeIfPresent([String].self, forKey: .tags) ?? [])
         content = try container.decodeIfPresent(String.self, forKey: .content)
             ?? container.decodeIfPresent(String.self, forKey: .contentPreview)
             ?? ""
@@ -187,6 +197,8 @@ struct ShareRecord: Identifiable, Codable, Equatable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(folder, forKey: .folder)
+        try container.encode(tags, forKey: .tags)
         try container.encode(content, forKey: .content)
         try container.encode(ttl, forKey: .ttl)
         try container.encode(oneTime, forKey: .oneTime)
@@ -196,6 +208,83 @@ struct ShareRecord: Identifiable, Codable, Equatable {
         try container.encode(createdAt, forKey: .createdAt)
         try container.encode(response, forKey: .response)
         try container.encode(auditHistory, forKey: .auditHistory)
+    }
+
+    private static func normalizedFolder(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func normalizedTags(_ value: [String]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+
+        for tag in value {
+            let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let normalizedKey = trimmed.lowercased()
+            guard seen.insert(normalizedKey).inserted else { continue }
+            result.append(trimmed)
+        }
+
+        return result
+    }
+}
+
+enum ShareRecordStatus: String, Equatable, CaseIterable, Identifiable {
+    case created
+    case revealed
+    case downloaded
+    case deletedManual
+    case deletedOneTime
+    case deletedExpired
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .created: "Aktiv"
+        case .revealed: "Angezeigt"
+        case .downloaded: "Download"
+        case .deletedManual: "Gelöscht"
+        case .deletedOneTime: "Einmalig verbraucht"
+        case .deletedExpired: "Abgelaufen"
+        }
+    }
+
+    var isDeleted: Bool {
+        switch self {
+        case .deletedManual, .deletedOneTime, .deletedExpired: true
+        case .created, .revealed, .downloaded: false
+        }
+    }
+}
+
+extension ShareRecord {
+    var status: ShareRecordStatus {
+        guard let latestEntry = auditHistory.max(by: { $0.createdAt < $1.createdAt }) else {
+            return .created
+        }
+
+        switch latestEntry.type {
+        case .create:
+            return .created
+        case .reveal:
+            return .revealed
+        case .download:
+            return .downloaded
+        case .delete:
+            let reason = latestEntry.reason?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            switch reason {
+            case "one-time":
+                return .deletedOneTime
+            case "expired":
+                return .deletedExpired
+            default:
+                return .deletedManual
+            }
+        }
     }
 }
 

@@ -69,7 +69,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Lokaler Verlauf") {
+            Section("Verlauf") {
                 LabeledContent("CSV") {
                     valueWithCopy(
                         model.historyStorageSummary,
@@ -102,7 +102,7 @@ struct SettingsView: View {
 
             Section("Hinweise") {
                 Text("Standard ist https://share.sgalinski.de/api. Die App ergänzt die Version automatisch zu /v1/... .")
-                Text("Der lokale Verlauf wird als `history.csv` gespeichert. Jedes Secret liegt zusätzlich als eigene JSON-Datei im Unterordner `secrets`.")
+                Text("Der Verlauf wird als `history.csv` gespeichert. Jedes Secret liegt zusätzlich als eigene JSON-Datei im Unterordner `secrets`.")
             }
             .foregroundStyle(.secondary)
         }
@@ -110,7 +110,7 @@ struct SettingsView: View {
         .padding(20)
         .frame(width: 720)
         .confirmationDialog(
-            "Lokalen Verlauf wirklich löschen?",
+            "Verlauf wirklich löschen?",
             isPresented: $isConfirmingHistoryDelete,
             titleVisibility: .visible
         ) {

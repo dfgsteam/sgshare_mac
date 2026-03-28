@@ -44,4 +44,91 @@ struct sgshare_desktopTests {
         #expect(TTLPreset.minutes15.seconds == 900)
         #expect(TTLPreset.days7.seconds == 604_800)
     }
+
+    @Test func shareRecordStatusUsesLatestDeleteReason() async throws {
+        let createEntry = AuditLogEntry(
+            type: .create,
+            secretId: "RaG4YhZrn6FF8Vnp3SPAbm",
+            createdAt: Date(timeIntervalSince1970: 100),
+            reason: nil
+        )
+        let deleteEntry = AuditLogEntry(
+            type: .delete,
+            secretId: "RaG4YhZrn6FF8Vnp3SPAbm",
+            createdAt: Date(timeIntervalSince1970: 200),
+            reason: "one-time"
+        )
+
+        let record = ShareRecord(
+            id: UUID(),
+            title: "Demo",
+            content: "abc",
+            ttl: 3600,
+            oneTime: true,
+            passwordProtected: false,
+            password: nil,
+            fileNames: [],
+            createdAt: Date(timeIntervalSince1970: 50),
+            response: sampleResponse(secretId: "RaG4YhZrn6FF8Vnp3SPAbm"),
+            auditHistory: [createEntry, deleteEntry]
+        )
+
+        #expect(record.status == .deletedOneTime)
+        #expect(record.status.isDeleted)
+    }
+
+    @Test func shareRecordStatusDefaultsToCreatedWithoutHistory() async throws {
+        let record = ShareRecord(
+            id: UUID(),
+            title: "Demo",
+            content: "",
+            ttl: 3600,
+            oneTime: false,
+            passwordProtected: false,
+            password: nil,
+            fileNames: [],
+            createdAt: Date(timeIntervalSince1970: 50),
+            response: sampleResponse(secretId: "RaG4YhZrn6FF8Vnp3SPAbm"),
+            auditHistory: []
+        )
+
+        #expect(record.status == .created)
+        #expect(!record.status.isDeleted)
+    }
+
+    @Test func shareRecordNormalizesFolderAndTags() async throws {
+        let record = ShareRecord(
+            id: UUID(),
+            title: "Demo",
+            folder: "  Team A  ",
+            tags: [" vertraulich ", "VERTRAULICH", "", "kunde"],
+            content: "",
+            ttl: 3600,
+            oneTime: false,
+            passwordProtected: false,
+            password: nil,
+            fileNames: [],
+            createdAt: Date(timeIntervalSince1970: 50),
+            response: sampleResponse(secretId: "RaG4YhZrn6FF8Vnp3SPAbm"),
+            auditHistory: []
+        )
+
+        #expect(record.folder == "Team A")
+        #expect(record.tags == ["vertraulich", "kunde"])
+    }
+
+    private func sampleResponse(secretId: String) -> SecretResponse {
+        SecretResponse(
+            id: secretId,
+            shareToken: "shareToken",
+            deleteToken: "deleteToken",
+            shareURL: URL(string: "https://share.sgalinski.de/s/\(secretId).shareToken")!,
+            deleteURL: URL(string: "https://share.sgalinski.de/d/\(secretId).deleteToken")!,
+            expiresAt: Date(timeIntervalSince1970: 1_000),
+            contentSHA512: nil,
+            combinedSHA512: nil,
+            attachmentCount: 0,
+            attachments: []
+        )
+    }
 }

@@ -1,0 +1,673 @@
+openapi: 3.0.3
+info:
+  title: Sgalinski Share API
+  description: |
+    The Sgalinski Share API allows business customers to create secrets programmatically.
+    All transmitted data is encrypted server-side using modern security libraries and stored securely.
+    
+    ### Authentication
+    All API requests require a valid API key in the `X-API-KEY` header.
+  version: 1.0.0
+  contact:
+    name: sgalinski Internet Services
+    url: https://www.sgalinski.de
+    email: info@sgalinski.de
+
+servers:
+  - url: /api/v1
+    description: Primary API server
+
+tags:
+  - name: Secrets
+    description: Operations to manage and share secrets.
+  - name: Attachments
+    description: Operations to upload and download encrypted secret attachments.
+  - name: History
+    description: Operations to inspect audit log history.
+
+paths:
+  /secrets/create:
+    post:
+      tags:
+        - Secrets
+      summary: Create a new secret
+      description: Encrypts the provided content and returns URLs and tokens for sharing and deletion.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecretRequest'
+      responses:
+        '201':
+          description: Secret created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+  /secrets/create-upload:
+    post:
+      tags:
+        - Secrets
+        - Attachments
+      summary: Create a new secret with attachments
+      description: |
+        Creates a secret using multipart/form-data and optionally uploads multiple attachments.
+        Attachments are encrypted and stored with the same secret.
+
+        Constraints:
+        - Maximum 20 files.
+        - Combined file size must not exceed 50 MB.
+        - For one-time secrets with attachments, content is revealed once; attachment downloads remain available for a short grace window (15 minutes).
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SecretUploadRequest'
+      responses:
+        '201':
+          description: Secret (and attachments) created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+  /secrets/{id}/reveal:
+    post:
+      tags:
+        - Secrets
+      summary: Reveal a secret
+      description: Returns the decrypted content of a secret.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The unique identifier (Base58 encoded) of the secret.
+          schema:
+            type: string
+            pattern: '^[1-9A-HJ-NP-Za-km-z]{22}$'
+            example: "RaG4YhZrn6FF8Vnp3SPAbm"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevealRequest'
+      responses:
+        '200':
+          description: Secret revealed successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevealResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+  /secrets/{id}:
+    delete:
+      tags:
+        - Secrets
+      summary: Delete a secret
+      description: Deletes a secret immediately before it expires.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The unique identifier (Base58 encoded) of the secret.
+          schema:
+            type: string
+            pattern: '^[1-9A-HJ-NP-Za-km-z]{22}$'
+            example: "RaG4YhZrn6FF8Vnp3SPAbm"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteRequest'
+      responses:
+        '204':
+          description: |
+            Secret deleted successfully.
+            This endpoint is idempotent and also returns 204 for unknown IDs or invalid delete tokens.
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+  /secrets/{id}/attachments/{attachmentId}/download:
+    post:
+      tags:
+        - Attachments
+      summary: Download one attachment
+      description: |
+        Downloads a single decrypted attachment for a secret.
+        The request requires the same reveal token (and password, if the secret is password-protected).
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The Base58 encoded secret ID.
+          schema:
+            type: string
+            pattern: '^[1-9A-HJ-NP-Za-km-z]{22}$'
+            example: "RaG4YhZrn6FF8Vnp3SPAbm"
+        - name: attachmentId
+          in: path
+          required: true
+          description: The Base58 encoded attachment ID.
+          schema:
+            type: string
+            pattern: '^[1-9A-HJ-NP-Za-km-z]{22}$'
+            example: "Q8f5LxW1jN9Y4mT2eR7pCs"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevealRequest'
+      responses:
+        '200':
+          description: Binary file stream.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+  /secrets/{id}/attachments/download-zip:
+    post:
+      tags:
+        - Attachments
+      summary: Download all attachments as ZIP
+      description: |
+        Downloads all attachments of a secret as a single ZIP archive.
+        Requires the same reveal token (and password, if the secret is password-protected).
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The Base58 encoded secret ID.
+          schema:
+            type: string
+            pattern: '^[1-9A-HJ-NP-Za-km-z]{22}$'
+            example: "RaG4YhZrn6FF8Vnp3SPAbm"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevealRequest'
+      responses:
+        '200':
+          description: ZIP archive containing all attachments.
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /history:
+    get:
+      tags:
+        - History
+      summary: Get audit log history
+      description: |
+        Returns a list of the most recent audit log entries (limited to last 100).
+        By default, it only shows history for secrets created with the current API key.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: secretId
+          in: query
+          required: false
+          description: Optional filter to see history only for a specific secret (Base58 encoded ID).
+          schema:
+            type: string
+            example: "RaG4YhZrn6FF8Vnp3SPAbm"
+      responses:
+        '200':
+          description: A list of audit log entries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditLogEntry'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-KEY
+      description: Enter your API key here.
+
+  responses:
+    UnauthorizedError:
+      description: Missing or invalid API key.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            invalidApiKey:
+              value:
+                message: "Invalid API Key."
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemErrorResponse'
+          examples:
+            missingApiKey:
+              value:
+                type: "https://tools.ietf.org/html/rfc2616#section-10"
+                title: "An error occurred"
+                status: 401
+                detail: "Full authentication is required to access this resource."
+
+    BadRequestError:
+      description: Malformed request payload (e.g. invalid JSON body).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemErrorResponse'
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProblemErrorResponse'
+
+    ValidationFailed:
+      description: Validation failed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationErrorResponse'
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ValidationErrorResponse'
+
+    NotFoundProblem:
+      description: Secret (or attachment) not found, expired, or access invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemErrorResponse'
+          example:
+            type: "https://tools.ietf.org/html/rfc7231#section-6.5.4"
+            title: "Secret not found or expired"
+            status: 404
+            detail: "The secret you are looking for does not exist or has already been deleted."
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProblemErrorResponse'
+
+    RateLimitExceeded:
+      description: Rate limit exceeded.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemErrorResponse'
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProblemErrorResponse'
+
+    InternalServerError:
+      description: Server-side processing error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            zipUnavailable:
+              value:
+                message: "ZIP support is not available."
+            temporaryFileError:
+              value:
+                message: "Could not create temporary zip file."
+            zipArchiveError:
+              value:
+                message: "Could not create zip archive."
+
+  schemas:
+    SecretRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          description: The content to be encrypted and shared.
+          minLength: 1
+          maxLength: 65535
+          example: "This is a very secret password."
+        ttl:
+          type: integer
+          description: Time-to-live of the secret in seconds (Maximum 7 days = 604800s).
+          minimum: 0
+          maximum: 604800
+          default: 86400
+          example: 3600
+        oneTime:
+          type: boolean
+          description: If true, the secret will be deleted immediately after it is revealed.
+          default: false
+          example: true
+        password:
+          type: string
+          description: Optional password for extra protection (secure key derivation).
+          minLength: 8
+          example: "secure-password-123"
+
+    SecretUploadRequest:
+      type: object
+      properties:
+        content:
+          type: string
+          description: |
+            Optional text content to be encrypted and shared.
+            At least one of `content` or `attachments[]` must be provided.
+          maxLength: 65535
+          example: "This is a very secret password."
+        ttl:
+          type: integer
+          description: Time-to-live in seconds (maximum 7 days = 604800).
+          minimum: 0
+          maximum: 604800
+          default: 86400
+          example: 3600
+        oneTime:
+          type: boolean
+          description: If true, the text content can be revealed exactly once. When attachments are present, downloads remain available for a 15-minute grace window after reveal.
+          default: false
+          example: false
+        password:
+          type: string
+          description: Optional password for extra protection.
+          minLength: 8
+          example: "secure-password-123"
+        attachments:
+          type: array
+          description: Attachment files (max 20 files, max 50 MB combined).
+          maxItems: 20
+          items:
+            type: string
+            format: binary
+
+    RevealRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          description: The share token of the secret.
+          maxLength: 256
+          example: "abc123token1"
+        password:
+          type: string
+          description: The password required to decrypt the secret (if protected).
+          maxLength: 256
+
+    DeleteRequest:
+      type: object
+      required:
+        - deleteToken
+      properties:
+        deleteToken:
+          type: string
+          description: The delete token of the secret.
+          maxLength: 256
+
+    AuditLogEntry:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [create, reveal, delete, download]
+          example: "create"
+        secretId:
+          type: string
+          description: The Base58 encoded ID of the secret.
+          example: "RaG4YhZrn6FF8Vnp3SPAbm"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2024-03-18T10:15:30+00:00"
+        reason:
+          type: string
+          nullable: true
+          description: |
+            Optional context for the entry.
+            Delete events use `manual`, `one-time`, or `expired`.
+            Download events use the attachment Base58 ID (single file) or `zip_bundle`.
+          example: "zip_bundle"
+
+    SecretResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          description: The unique identifier (Base58 encoded) of the secret.
+          example: "RaG4YhZrn6FF8Vnp3SPAbm"
+        shareToken:
+          type: string
+          description: The secret token required to reveal the secret via API.
+          example: "abc123token1"
+        deleteToken:
+          type: string
+          description: The secret token required to delete the secret via web UI.
+          example: "xyz789dele2"
+        shareUrl:
+          type: string
+          format: uri
+          description: The URL that can be used to reveal the secret.
+          example: "https://share.sgalinski.de/s/RaG4YhZrn6FF8Vnp3SPAbm.abc123token1"
+        deleteUrl:
+          type: string
+          format: uri
+          description: The URL that can be used to delete the secret immediately.
+          example: "https://share.sgalinski.de/d/RaG4YhZrn6FF8Vnp3SPAbm.xyz789dele2"
+        expiresAt:
+          type: string
+          format: date-time
+          description: The point in time when the secret will expire (ISO 8601).
+          example: "2024-03-20T14:30:00+00:00"
+        contentSha512:
+          type: string
+          nullable: true
+          description: SHA-512 checksum of the secret text content (hex). Null when content is empty.
+          pattern: '^[a-f0-9]{128}$'
+          example: "f5b8b867f5f2f4e9fc2f8a7aa2e4c5dcb7c4b53c7857a42515cb3f8f69f8d08f3b7286c51cc2588f91b474e6f6c8fc1e5584ef9058ec9b8c9cfd4ec8e0d1a1d0"
+        combinedSha512:
+          type: string
+          nullable: true
+          description: SHA-512 checksum for the full secret bundle (text + all attachments) in deterministic order.
+          pattern: '^[a-f0-9]{128}$'
+          example: "4e13a5047f2e8c3e8c5d8a9a2db5ef34bd0a6e66a3ce3bfb87f9e55f1f9a04d3b2d6f57f5c3f2d8d1f8f7a0f57fbc8f5b3142c5c28f6dc0973b5b8d209f3ec4a"
+        attachmentCount:
+          type: integer
+          description: Number of encrypted attachments linked to this secret.
+          minimum: 0
+          example: 2
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachmentMetadata'
+
+    RevealResponse:
+      type: object
+      properties:
+        content:
+          type: string
+          example: "My revealed secret content"
+        contentSha512:
+          type: string
+          nullable: true
+          description: SHA-512 checksum of the revealed text content (hex).
+          pattern: '^[a-f0-9]{128}$'
+          example: "f5b8b867f5f2f4e9fc2f8a7aa2e4c5dcb7c4b53c7857a42515cb3f8f69f8d08f3b7286c51cc2588f91b474e6f6c8fc1e5584ef9058ec9b8c9cfd4ec8e0d1a1d0"
+        combinedSha512:
+          type: string
+          nullable: true
+          description: SHA-512 checksum for text + attachments bundle.
+          pattern: '^[a-f0-9]{128}$'
+          example: "4e13a5047f2e8c3e8c5d8a9a2db5ef34bd0a6e66a3ce3bfb87f9e55f1f9a04d3b2d6f57f5c3f2d8d1f8f7a0f57fbc8f5b3142c5c28f6dc0973b5b8d209f3ec4a"
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachmentMetadata'
+
+    AttachmentMetadata:
+      type: object
+      properties:
+        id:
+          type: string
+          description: The Base58 encoded attachment ID.
+          example: "Q8f5LxW1jN9Y4mT2eR7pCs"
+        filename:
+          type: string
+          example: "invoice.pdf"
+        mimeType:
+          type: string
+          example: "application/pdf"
+        size:
+          type: integer
+          description: File size in bytes.
+          example: 24567
+        sha512:
+          type: string
+          nullable: true
+          description: SHA-512 checksum of the decrypted attachment payload (hex). Can be null if checksum generation was not possible.
+          pattern: '^[a-f0-9]{128}$'
+          example: "6d9f7f8e6a36f8b26716f6393f0f3ef91ab12359de8d045fca6db2f9f70d8f4e4d828f4f2ce95f4a3f3cfecba5e3a2a28f20bff39f5f5857a1f9f85f4d7b7b9c"
+        downloadUrl:
+          type: string
+          format: uri
+          description: API endpoint to download this attachment.
+          example: "https://share.sgalinski.de/api/v1/secrets/RaG4YhZrn6FF8Vnp3SPAbm/attachments/Q8f5LxW1jN9Y4mT2eR7pCs/download"
+
+    ValidationErrorResponse:
+      type: object
+      properties:
+        type:
+          type: string
+          example: "https://tools.ietf.org/html/rfc4918#section-11.2"
+        title:
+          type: string
+          example: "Validation Failed"
+        status:
+          type: integer
+          example: 422
+        detail:
+          type: string
+          example: "Validation failed"
+        violations:
+          type: array
+          items:
+            type: object
+            properties:
+              propertyPath:
+                type: string
+                example: "attachments"
+              title:
+                type: string
+                example: "form.attachments_total_size_exceeded"
+              template:
+                type: string
+                example: "form.attachments_total_size_exceeded"
+
+    ProblemErrorResponse:
+      type: object
+      properties:
+        type:
+          type: string
+          example: "https://tools.ietf.org/html/rfc7231#section-6.5.4"
+        title:
+          type: string
+          example: "An error occurred"
+        status:
+          type: integer
+          example: 404
+        detail:
+          type: string
+          example: "The secret you are looking for does not exist or has already been deleted."
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: A human-readable error message.
+          example: "Invalid API Key."
+        message:
+          type: string
+          description: Alternate error field used by some endpoints.
+          example: "Invalid API Key."
+        detail:
+          type: string
+          description: Additional problem detail.
+          example: "The secret you are looking for does not exist or has already been deleted."

@@ -83,7 +83,25 @@ final class ShareAppModel {
     }
 
     var historySummary: String {
-        "\(records.count) lokale Secrets"
+        "\(records.count) Einträge im Verlauf"
+    }
+
+    var statusCounts: [ShareRecordStatus: Int] {
+        var counts = Dictionary(uniqueKeysWithValues: ShareRecordStatus.allCases.map { ($0, 0) })
+
+        for record in records {
+            counts[record.status, default: 0] += 1
+        }
+
+        return counts
+    }
+
+    var activeRecordCount: Int {
+        records.filter { !$0.status.isDeleted }.count
+    }
+
+    var deletedRecordCount: Int {
+        records.filter { $0.status.isDeleted }.count
     }
 
     var historyStorageSummary: String {
@@ -139,11 +157,66 @@ final class ShareAppModel {
         downloadDraft = SecretDownloadDraft()
     }
 
+    func updateRecordTitle(recordID: UUID, to value: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            presentedError = "Der Titel darf nicht leer sein."
+            return
+        }
+
+        guard let index = records.firstIndex(where: { $0.id == recordID }) else { return }
+        guard records[index].title != trimmed else { return }
+
+        records[index].title = trimmed
+        persistRecordMutations()
+    }
+
+    func updateRecordFolder(recordID: UUID, to value: String) {
+        let normalizedFolder = normalizedFolderName(from: value)
+        guard let index = records.firstIndex(where: { $0.id == recordID }) else { return }
+        guard records[index].folder != normalizedFolder else { return }
+
+        records[index].folder = normalizedFolder
+        persistRecordMutations()
+    }
+
+    func addTag(_ rawTag: String, to recordID: UUID) {
+        let trimmed = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard let index = records.firstIndex(where: { $0.id == recordID }) else { return }
+
+        let alreadyExists = records[index].tags.contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+        guard !alreadyExists else { return }
+
+        records[index].tags.append(trimmed)
+        persistRecordMutations()
+    }
+
+    func removeTag(_ tag: String, from recordID: UUID) {
+        guard let index = records.firstIndex(where: { $0.id == recordID }) else { return }
+        let previousCount = records[index].tags.count
+        records[index].tags.removeAll { $0.caseInsensitiveCompare(tag) == .orderedSame }
+        guard records[index].tags.count != previousCount else { return }
+
+        persistRecordMutations()
+    }
+
+    func deleteRecord(recordID: UUID) {
+        guard let index = records.firstIndex(where: { $0.id == recordID }) else { return }
+        records.remove(at: index)
+
+        if selectedRecordID == recordID {
+            selectedRecordID = records.first?.id
+        }
+
+        persistRecordMutations()
+    }
+
     func deleteLocalHistory() {
         records = []
         remoteHistory = []
         selectedRecordID = nil
-        lastHistorySyncStatus = "Lokaler Verlauf gelöscht"
+        lastHistorySyncStatus = "Verlauf gelöscht"
 
         try? FileManager.default.removeItem(at: storageURL)
         try? FileManager.default.removeItem(at: csvURL)
@@ -239,7 +312,61 @@ final class ShareAppModel {
     }
 
     func syncLocalHistoryWithServer() async {
-        await refreshRemoteHistory()
+        do {
+            guard !apiKey.isEmpty else { return }
+            guard let apiRootURL else {
+                throw ShareClientError.validation("Bitte eine gültige API-URL angeben.")
+            }
+
+            var activeSecretIDs: [String] = []
+            var seenSecretIDs = Set<String>()
+
+            for record in records where !record.status.isDeleted {
+                let secretId = record.response.id
+                if seenSecretIDs.insert(secretId).inserted {
+                    activeSecretIDs.append(secretId)
+                }
+            }
+
+            if activeSecretIDs.isEmpty {
+                let skippedCount = records.filter { $0.status.isDeleted }.count
+                lastHistorySyncStatus = "Keine aktiven Secrets für Auto-Sync (\(skippedCount) gelöscht)."
+                return
+            }
+
+            isLoadingHistory = true
+            defer { isLoadingHistory = false }
+
+            var syncedCount = 0
+            var firstError: Error?
+
+            for secretId in activeSecretIDs {
+                do {
+                    let history = try await apiClient.loadHistory(apiKey: apiKey, apiRootURL: apiRootURL, secretId: secretId)
+                    updateCachedHistory(history, for: secretId)
+                    syncedCount += 1
+                } catch {
+                    if firstError == nil {
+                        firstError = error
+                    }
+                }
+            }
+
+            let skippedCount = records.filter { $0.status.isDeleted }.count
+            let timestamp = Date().formatted(date: .numeric, time: .shortened)
+
+            if let firstError {
+                lastHistorySyncStatus = "Teilweise synchronisiert: \(syncedCount) aktiv, \(skippedCount) gelöscht (\(timestamp))"
+                presentUserFacingError(firstError)
+                return
+            }
+
+            lastHistorySyncStatus = "Synchronisiert: \(syncedCount) aktiv, \(skippedCount) gelöscht (\(timestamp))"
+        } catch {
+            isLoadingHistory = false
+            lastHistorySyncStatus = "Fehler: \(error.localizedDescription)"
+            presentUserFacingError(error)
+        }
     }
 
     func testConnection() async {
@@ -396,11 +523,13 @@ final class ShareAppModel {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
 
-        let csvHeader = "id,title,createdAt,ttl,oneTime,passwordProtected,fileCount,secretId,shareUrl,lastHistoryEventCount\n"
+        let csvHeader = "id,title,folder,tags,createdAt,ttl,oneTime,passwordProtected,fileCount,secretId,shareUrl,lastHistoryEventCount\n"
         let csvRows = records.map { record in
             [
                 escapeCSV(record.id.uuidString),
                 escapeCSV(record.title),
+                escapeCSV(record.folder ?? ""),
+                escapeCSV(record.tags.joined(separator: "|")),
                 escapeCSV(record.createdAt.ISO8601Format()),
                 escapeCSV(String(record.ttl)),
                 escapeCSV(record.oneTime ? "true" : "false"),
@@ -429,6 +558,20 @@ final class ShareAppModel {
     private func escapeCSV(_ value: String) -> String {
         let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
         return "\"\(escaped)\""
+    }
+
+    private func normalizedFolderName(from value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func persistRecordMutations() {
+        do {
+            try saveRecordsToDisk()
+            try persistStructuredHistory()
+        } catch {
+            presentedError = error.localizedDescription
+        }
     }
 
     private func normalizedURL(from string: String) -> URL? {

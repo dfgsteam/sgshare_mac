@@ -5,10 +5,30 @@
 //  Created by Julius Hunold on 2026-03-28.
 //
 
+import AppKit
 import SwiftUI
+
+private enum ShareBranding {
+    static let symbolName = "square.and.arrow.up.circle.fill"
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard let symbolImage = NSImage(
+            systemSymbolName: ShareBranding.symbolName,
+            accessibilityDescription: "sgShare"
+        ) else {
+            return
+        }
+
+        symbolImage.size = NSSize(width: 512, height: 512)
+        NSApplication.shared.applicationIconImage = symbolImage
+    }
+}
 
 @main
 struct sgshare_desktopApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = ShareAppModel()
 
     var body: some Scene {
@@ -30,6 +50,12 @@ struct sgshare_desktopApp: App {
         }
         .defaultSize(width: 560, height: 360)
 
+        WindowGroup("Status", id: "status") {
+            StatusOverviewView()
+                .environment(model)
+        }
+        .defaultSize(width: 980, height: 700)
+
         Settings {
             SettingsView()
                 .environment(model)
@@ -39,8 +65,9 @@ struct sgshare_desktopApp: App {
             MenuBarMenu()
                 .environment(model)
         } label: {
-            Label("sgShare", systemImage: "lock.shield")
+            Image(systemName: ShareBranding.symbolName)
         }
+        .menuBarExtraStyle(.window)
         .commands {
             SecretCommands()
         }
@@ -51,36 +78,97 @@ private struct MenuBarMenu: View {
     @Environment(ShareAppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @State private var isDropTargeted = false
 
     var body: some View {
-        Button("Neues Secret erstellen") {
-            openWindow(id: "composer")
-        }
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                openWindow(id: "status")
+            } label: {
+                Label("Status-Übersicht", systemImage: "chart.bar.doc.horizontal")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.borderedProminent)
 
-        Button("Secret abrufen") {
-            openWindow(id: "download")
-        }
+            Divider()
 
-        Divider()
+            Text("Schnellaktionen")
+                .font(.headline)
 
-        Button("History synchronisieren") {
-            Task {
-                await model.syncLocalHistoryWithServer()
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    isDropTargeted ? Color.accentColor : Color.secondary.opacity(0.35),
+                    style: StrokeStyle(lineWidth: 1.5, dash: [6])
+                )
+                .background(
+                    (isDropTargeted ? Color.accentColor.opacity(0.12) : Color.clear),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .frame(height: 84)
+                .overlay {
+                    VStack(spacing: 4) {
+                        Image(systemName: "doc.badge.plus")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                        Text("Dateien hier ablegen")
+                            .font(.subheadline)
+                        Text("Sofort-Upload")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .dropDestination(for: URL.self) { items, _ in
+                    let fileURLs = items.filter { $0.isFileURL }
+                    guard !fileURLs.isEmpty else { return false }
+                    model.quickShareDroppedFiles(fileURLs)
+                    return true
+                } isTargeted: { targeted in
+                    isDropTargeted = targeted
+                }
+
+            HStack(spacing: 8) {
+                Button {
+                    openWindow(id: "composer")
+                } label: {
+                    Label("Upload", systemImage: "arrow.up.circle")
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    openWindow(id: "download")
+                } label: {
+                    Label("Download", systemImage: "arrow.down.circle")
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    openWindow(id: "status")
+                } label: {
+                    Label("Status", systemImage: "chart.bar.doc.horizontal")
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                Button("Einstellungen") {
+                    openSettings()
+                }
+                .buttonStyle(.bordered)
+
+                Button("History sync") {
+                    Task {
+                        await model.syncLocalHistoryWithServer()
+                    }
+                }
+                .buttonStyle(.bordered)
             }
         }
-
-        Button("Einstellungen") {
-            openSettings()
-        }
-
-        Divider()
-
-        Button("sgShare öffnen") {
+        .padding(12)
+        .frame(width: 320)
+        .onTapGesture {
             NSApp.activate(ignoringOtherApps: true)
-        }
-
-        Button("Beenden") {
-            NSApplication.shared.terminate(nil)
         }
     }
 }
@@ -90,6 +178,11 @@ private struct SecretCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Secrets") {
+            Button("Status-Übersicht") {
+                openWindow(id: "status")
+            }
+            .keyboardShortcut("s", modifiers: [.command, .shift])
+
             Button("Secret herunterladen") {
                 openWindow(id: "download")
             }
