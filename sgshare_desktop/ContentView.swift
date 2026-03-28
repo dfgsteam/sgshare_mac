@@ -302,6 +302,8 @@ private struct RecordDetailView: View {
     @State private var presentedAttachmentInfoID: String?
     @State private var copyFeedback: String?
     @State private var isConfirmingRemoteDelete = false
+    @State private var isExportingMarkdown = false
+    @State private var exportDocument = MarkdownExportDocument(text: "")
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -311,19 +313,13 @@ private struct RecordDetailView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     DetailCard("Aktionen", systemImage: "bolt.horizontal.circle") {
                         VStack(alignment: .leading, spacing: 12) {
-                            actionRow(
-                                title: "Share-Link",
-                                subtitle: model.routedShareURL(for: record.response).absoluteString,
-                                openURL: model.routedShareURL(for: record.response),
-                                copyValue: model.routedShareURL(for: record.response).absoluteString,
-                                copyMessage: "Share-Link kopiert"
+                            actionSummaryRow(
+                                title: "Teilen",
+                                subtitle: "Versendet einen formatierten Hinweis mit Link, One-Time, Passwortschutz und TTL."
                             )
-                            actionRow(
-                                title: "Delete-Link",
-                                subtitle: model.routedDeleteURL(for: record.response).absoluteString,
-                                openURL: model.routedDeleteURL(for: record.response),
-                                copyValue: model.routedDeleteURL(for: record.response).absoluteString,
-                                copyMessage: "Delete-Link kopiert"
+                            actionSummaryRow(
+                                title: "Export",
+                                subtitle: "Speichert die aktuelle Detailansicht als Markdown-Datei."
                             )
 
                             Divider()
@@ -478,6 +474,19 @@ private struct RecordDetailView: View {
         } message: {
             Text("Das Secret wird über die API mit dem Delete-Token sofort gelöscht.")
         }
+        .fileExporter(
+            isPresented: $isExportingMarkdown,
+            document: exportDocument,
+            contentType: .plainText,
+            defaultFilename: exportFileBaseName
+        ) { result in
+            switch result {
+            case .success(let url):
+                copyFeedback = "Exportiert nach \(url.lastPathComponent)"
+            case .failure(let error):
+                model.presentedError = error.localizedDescription
+            }
+        }
     }
 
     private var passwordRow: some View {
@@ -579,7 +588,7 @@ private struct RecordDetailView: View {
         return lines.joined(separator: "\n")
     }
 
-    private func actionRow(title: String, subtitle: String, openURL: URL, copyValue: String, copyMessage: String) -> some View {
+    private func actionSummaryRow(title: String, subtitle: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
@@ -588,21 +597,8 @@ private struct RecordDetailView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                    .textSelection(.enabled)
             }
-
             Spacer(minLength: 12)
-
-            HStack(spacing: 8) {
-                Button("Öffnen") {
-                    NSWorkspace.shared.open(openURL)
-                }
-                .buttonStyle(.bordered)
-
-                copyButton {
-                    copyWithFeedback(copyValue, message: copyMessage)
-                }
-            }
         }
     }
 
@@ -769,30 +765,16 @@ private struct RecordDetailView: View {
     }
 
     private func exportMarkdown() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
-        panel.nameFieldStringValue = exportFileName
-        panel.canCreateDirectories = true
-        panel.isExtensionHidden = false
-
-        guard panel.runModal() == .OK, let url = panel.url else {
-            return
-        }
-
-        do {
-            try markdownExport.write(to: url, atomically: true, encoding: .utf8)
-            copyFeedback = "Markdown exportiert nach \(url.lastPathComponent)"
-        } catch {
-            model.presentedError = error.localizedDescription
-        }
+        exportDocument = MarkdownExportDocument(text: markdownExport)
+        isExportingMarkdown = true
     }
 
-    private var exportFileName: String {
+    private var exportFileBaseName: String {
         let sanitized = record.title
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "/", with: "-")
         let base = sanitized.isEmpty ? record.response.id : sanitized
-        return "\(base).md"
+        return base
     }
 
     private func formattedTTL(_ ttl: Int) -> String {
@@ -967,6 +949,29 @@ private struct MarkdownTextView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
         }
+    }
+}
+
+private struct MarkdownExportDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.plainText] }
+
+    var text: String
+
+    init(text: String) {
+        self.text = text
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents,
+              let text = String(data: data, encoding: .utf8) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        self.text = text
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        let data = Data(text.utf8)
+        return .init(regularFileWithContents: data)
     }
 }
 

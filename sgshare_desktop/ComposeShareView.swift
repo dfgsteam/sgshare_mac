@@ -11,6 +11,7 @@ struct ComposeShareView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                overviewStrip
 
                 GroupBox {
                     VStack(alignment: .leading, spacing: 16) {
@@ -147,6 +148,7 @@ struct ComposeShareView: View {
                 footer
             }
             .padding(24)
+            .frame(maxWidth: 860, alignment: .leading)
         }
         .fileImporter(
             isPresented: $isImportingFiles,
@@ -173,6 +175,17 @@ struct ComposeShareView: View {
             Text("Text, Dateien oder beides in einem Schritt hochladen. Der Upload nutzt die konfigurierte API und zeigt danach direkt den erzeugten Share-Link.")
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var overviewStrip: some View {
+        HStack(spacing: 12) {
+            overviewMetric("TTL", value: model.draft.ttlPreset.label)
+            overviewMetric("Dateien", value: "\(model.draft.selectedFiles.count)")
+            overviewMetric("Passwort", value: model.draft.password.isEmpty ? "Nein" : "Ja")
+            overviewMetric("One-Time", value: model.draft.oneTime ? "Ja" : "Nein")
+        }
+        .padding(16)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var editor: some View {
@@ -276,6 +289,17 @@ struct ComposeShareView: View {
             Text(value)
                 .lineLimit(1)
         }
+    }
+
+    private func overviewMetric(_ title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.headline)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var titleBinding: Binding<String> {

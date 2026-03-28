@@ -6,107 +6,111 @@ struct SettingsView: View {
     @State private var isConfirmingHistoryDelete = false
 
     var body: some View {
-        Form {
-            Section("Credits") {
-                LabeledContent("Autor") {
-                    valueWithCopy(model.creditsName, copyValue: model.creditsName, help: "Autor kopieren")
-                }
-                LabeledContent("Kontakt") {
-                    valueWithCopy(model.creditsContact, copyValue: model.creditsContact, help: "Kontakt kopieren")
-                }
-            }
+        VStack(alignment: .leading, spacing: 16) {
+            settingsHeader
 
-            Section("API") {
-                SecureField("X-API-KEY", text: apiKeyBinding)
-                TextField("API Root URL", text: apiRootURLBinding)
-
-                LabeledContent("Upload Endpoint") {
-                    valueWithCopy(
-                        model.resolvedUploadEndpoint.absoluteString,
-                        copyValue: model.resolvedUploadEndpoint.absoluteString,
-                        help: "Upload Endpoint kopieren",
-                        monospaced: true
-                    )
+            Form {
+                Section("Credits") {
+                    LabeledContent("Autor") {
+                        valueWithCopy(model.creditsName, copyValue: model.creditsName, help: "Autor kopieren")
+                    }
+                    LabeledContent("Kontakt") {
+                        valueWithCopy(model.creditsContact, copyValue: model.creditsContact, help: "Kontakt kopieren")
+                    }
                 }
 
-                LabeledContent("History Endpoint") {
-                    valueWithCopy(
-                        model.resolvedHistoryEndpoint.absoluteString,
-                        copyValue: model.resolvedHistoryEndpoint.absoluteString,
-                        help: "History Endpoint kopieren",
-                        monospaced: true
-                    )
-                }
+                Section("API") {
+                    SecureField("X-API-KEY", text: apiKeyBinding)
+                    TextField("API Root URL", text: apiRootURLBinding)
 
-                HStack {
-                    Spacer()
-
-                    if model.isTestingConnection {
-                        ProgressView()
-                            .controlSize(.small)
+                    LabeledContent("Upload Endpoint") {
+                        valueWithCopy(
+                            model.resolvedUploadEndpoint.absoluteString,
+                            copyValue: model.resolvedUploadEndpoint.absoluteString,
+                            help: "Upload Endpoint kopieren",
+                            monospaced: true
+                        )
                     }
 
-                    Button("Verbindung testen") {
-                        Task {
-                            await model.testConnection()
+                    LabeledContent("History Endpoint") {
+                        valueWithCopy(
+                            model.resolvedHistoryEndpoint.absoluteString,
+                            copyValue: model.resolvedHistoryEndpoint.absoluteString,
+                            help: "History Endpoint kopieren",
+                            monospaced: true
+                        )
+                    }
+
+                    HStack {
+                        Spacer()
+
+                        if model.isTestingConnection {
+                            ProgressView()
+                                .controlSize(.small)
                         }
+
+                        Button("Verbindung testen") {
+                            Task {
+                                await model.testConnection()
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
-                    .buttonStyle(.borderedProminent)
+
+                    if !model.connectionTestSummary.isEmpty {
+                        Text(model.connectionTestSummary)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                 }
 
-                if !model.connectionTestSummary.isEmpty {
-                    Text(model.connectionTestSummary)
+                Section("Link-Rewrite") {
+                    TextField("Public Base URL", text: publicBaseURLBinding)
+                    Text("Steuert nur angezeigte Share-Links für Custom Hosting. API-Requests bleiben unverändert.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-            }
-
-            Section("Link-Rewrite") {
-                TextField("Public Base URL", text: publicBaseURLBinding)
-                Text("Steuert nur angezeigte Share- und Delete-Links für Custom Hosting. API-Requests bleiben unverändert.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Verlauf") {
-                LabeledContent("CSV") {
-                    valueWithCopy(
-                        model.historyStorageSummary,
-                        copyValue: model.historyStorageSummary,
-                        help: "CSV-Pfad kopieren",
-                        monospaced: true
-                    )
                 }
 
-                LabeledContent("Status") {
-                    Text(model.lastHistorySyncStatus)
-                        .multilineTextAlignment(.trailing)
-                }
+                Section("Verlauf") {
+                    LabeledContent("CSV") {
+                        valueWithCopy(
+                            model.historyStorageSummary,
+                            copyValue: model.historyStorageSummary,
+                            help: "CSV-Pfad kopieren",
+                            monospaced: true
+                        )
+                    }
 
-                HStack {
-                    Button("History synchronisieren") {
-                        Task {
-                            await model.syncLocalHistoryWithServer()
+                    LabeledContent("Status") {
+                        Text(model.lastHistorySyncStatus)
+                            .multilineTextAlignment(.trailing)
+                    }
+
+                    HStack {
+                        Button("History synchronisieren") {
+                            Task {
+                                await model.syncLocalHistoryWithServer()
+                            }
                         }
-                    }
-                    .buttonStyle(.bordered)
+                        .buttonStyle(.bordered)
 
-                    Button("Verlauf löschen") {
-                        isConfirmingHistoryDelete = true
+                        Button("Verlauf löschen") {
+                            isConfirmingHistoryDelete = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
                 }
-            }
 
-            Section("Hinweise") {
-                Text("Standard ist https://share.sgalinski.de/api. Die App ergänzt die Version automatisch zu /v1/... .")
-                Text("Der Verlauf wird als `history.csv` gespeichert. Jedes Secret liegt zusätzlich als eigene JSON-Datei im Unterordner `secrets`.")
+                Section("Hinweise") {
+                    Text("Standard ist https://share.sgalinski.de/api. Die App ergänzt die Version automatisch zu /v1/... .")
+                    Text("Der Verlauf wird als `history.csv` gespeichert. Jedes Secret liegt zusätzlich als eigene JSON-Datei im Unterordner `secrets`.")
+                }
+                .foregroundStyle(.secondary)
             }
-            .foregroundStyle(.secondary)
+            .formStyle(.grouped)
         }
-        .formStyle(.grouped)
         .padding(20)
         .frame(width: 720)
         .confirmationDialog(
@@ -124,6 +128,15 @@ struct SettingsView: View {
         }
         .task {
             await model.load()
+        }
+    }
+
+    private var settingsHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Einstellungen")
+                .font(.largeTitle.bold())
+            Text("API, Link-Rewrite und lokaler Verlauf für sgShare.")
+                .foregroundStyle(.secondary)
         }
     }
 

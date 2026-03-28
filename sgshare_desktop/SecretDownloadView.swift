@@ -4,88 +4,92 @@ struct SecretDownloadView: View {
     @Environment(ShareAppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            header
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                overviewStrip
 
-            GroupBox {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        TextField("Share-Link optional", text: shareLinkBinding)
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 10) {
+                            TextField("Share-Link optional", text: shareLinkBinding)
+                                .textFieldStyle(.roundedBorder)
+                            Button("Aufteilen") {
+                                model.consumeDownloadLink()
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(model.downloadDraft.trimmedShareLink.isEmpty)
+                        }
+
+                        TextField("Secret-ID", text: secretIDBinding)
                             .textFieldStyle(.roundedBorder)
-                        Button("Aufteilen") {
-                            model.consumeDownloadLink()
+                        TextField("Share-Token", text: tokenBinding)
+                            .textFieldStyle(.roundedBorder)
+                        SecureField("Passwort optional", text: passwordBinding)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    .padding(.top, 4)
+                } label: {
+                    Label("Zugangsdaten", systemImage: "key")
+                }
+
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 8) {
+                        summaryRow("Link", value: model.downloadDraft.trimmedShareLink.isEmpty ? "Nicht gesetzt" : "Vorhanden")
+                        summaryRow("Secret-ID", value: model.downloadDraft.trimmedSecretId.isEmpty ? "Nicht gesetzt" : model.downloadDraft.trimmedSecretId)
+                        summaryRow("Token", value: model.downloadDraft.trimmedToken.isEmpty ? "Nicht gesetzt" : "Vorhanden")
+                        summaryRow("Passwort", value: model.downloadDraft.trimmedPassword.isEmpty ? "Kein Passwort" : "Vorhanden")
+                    }
+                    .padding(.top, 4)
+                } label: {
+                    Label("Prüfung", systemImage: "checklist")
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Divider()
+
+                    HStack {
+                        if model.isDownloadingSecret {
+                            ProgressView("Secret wird geladen …")
+                                .controlSize(.small)
+                        } else {
+                            Text(downloadHint)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        Button("Leeren") {
+                            model.clearDownloadDraft()
                         }
                         .buttonStyle(.bordered)
-                        .disabled(model.downloadDraft.trimmedShareLink.isEmpty)
+                        .disabled(model.isDownloadingSecret && !model.downloadDraft.isReady)
+
+                        Button("Abrufen") {
+                            Task {
+                                await model.downloadSecretBundle()
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!model.canDownloadSecret)
                     }
 
-                    TextField("Secret-ID", text: secretIDBinding)
-                        .textFieldStyle(.roundedBorder)
-                    TextField("Share-Token", text: tokenBinding)
-                        .textFieldStyle(.roundedBorder)
-                    SecureField("Passwort optional", text: passwordBinding)
-                        .textFieldStyle(.roundedBorder)
-                }
-                .padding(.top, 4)
-            } label: {
-                Label("Zugangsdaten", systemImage: "key")
-            }
-
-            GroupBox {
-                VStack(alignment: .leading, spacing: 8) {
-                    summaryRow("Link", value: model.downloadDraft.trimmedShareLink.isEmpty ? "Nicht gesetzt" : "Vorhanden")
-                    summaryRow("Secret-ID", value: model.downloadDraft.trimmedSecretId.isEmpty ? "Nicht gesetzt" : model.downloadDraft.trimmedSecretId)
-                    summaryRow("Token", value: model.downloadDraft.trimmedToken.isEmpty ? "Nicht gesetzt" : "Vorhanden")
-                    summaryRow("Passwort", value: model.downloadDraft.trimmedPassword.isEmpty ? "Kein Passwort" : "Vorhanden")
-                }
-                .padding(.top, 4)
-            } label: {
-                Label("Prüfung", systemImage: "checklist")
-            }
-
-            VStack(alignment: .leading, spacing: 12) {
-                Divider()
-
-                HStack {
-                    if model.isDownloadingSecret {
-                        ProgressView("Secret wird geladen …")
-                            .controlSize(.small)
-                    } else {
-                        Text(downloadHint)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    Button("Leeren") {
-                        model.clearDownloadDraft()
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(model.isDownloadingSecret && !model.downloadDraft.isReady)
-
-                    Button("Abrufen") {
-                        Task {
-                            await model.downloadSecretBundle()
+                    if !model.lastDownloadSummary.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Gespeichert in")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(model.lastDownloadSummary)
+                                .font(.footnote)
+                                .textSelection(.enabled)
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!model.canDownloadSecret)
-                }
-
-                if !model.lastDownloadSummary.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Gespeichert in")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(model.lastDownloadSummary)
-                            .font(.footnote)
-                            .textSelection(.enabled)
-                    }
                 }
             }
+            .padding(24)
+            .frame(maxWidth: 720, alignment: .leading)
         }
-        .padding(24)
         .task {
             await model.load()
         }
@@ -99,6 +103,17 @@ struct SecretDownloadView: View {
             Text("Lädt den Secret-Text als `.txt` und vorhandene Anhänge als `.zip` in einen Zielordner.")
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var overviewStrip: some View {
+        HStack(spacing: 12) {
+            downloadMetric("Link", value: model.downloadDraft.trimmedShareLink.isEmpty ? "Nein" : "Ja")
+            downloadMetric("Secret-ID", value: model.downloadDraft.trimmedSecretId.isEmpty ? "Offen" : "Bereit")
+            downloadMetric("Token", value: model.downloadDraft.trimmedToken.isEmpty ? "Offen" : "Bereit")
+            downloadMetric("Passwort", value: model.downloadDraft.trimmedPassword.isEmpty ? "Nein" : "Ja")
+        }
+        .padding(16)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var downloadHint: String {
@@ -119,6 +134,17 @@ struct SecretDownloadView: View {
             Text(value)
                 .lineLimit(1)
         }
+    }
+
+    private func downloadMetric(_ title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.headline)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var secretIDBinding: Binding<String> {
