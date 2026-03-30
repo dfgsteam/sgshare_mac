@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var showingStatusOverview = false
     @State private var didApplyInitialViewSelection = false
     @State private var searchText = ""
+    @State private var pendingLocalDeleteRecord: ShareRecord?
     private let statusSelectionID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
 
     var body: some View {
@@ -27,7 +28,12 @@ struct ContentView: View {
                     if model.records.isEmpty {
                         EmptyHistoryRow()
                     } else {
-                        SidebarRecordRows(records: filteredRecords, deleteRecord: model.deleteRecord(recordID:))
+                        SidebarRecordRows(
+                            records: filteredRecords,
+                            requestDeleteRecord: { record in
+                                pendingLocalDeleteRecord = record
+                            }
+                        )
                     }
                 }
             }
@@ -86,11 +92,27 @@ struct ContentView: View {
             }
         }
         .alert("Fehler", isPresented: errorBinding, presenting: model.presentedError) { _ in
-            Button("OK") {
+            Button("Schließen") {
                 model.presentedError = nil
             }
         } message: { message in
             Text(message)
+        }
+        .confirmationDialog(
+            "Eintrag dauerhaft löschen?",
+            isPresented: localDeleteDialogBinding,
+            titleVisibility: .visible,
+            presenting: pendingLocalDeleteRecord
+        ) { record in
+            Button("Jetzt löschen", role: .destructive) {
+                model.deleteRecord(recordID: record.id)
+                pendingLocalDeleteRecord = nil
+            }
+            Button("Abbrechen", role: .cancel) {
+                pendingLocalDeleteRecord = nil
+            }
+        } message: { record in
+            Text("Der lokale Verlaufseintrag „\(record.title)“ wird entfernt. Dieser Schritt kann nicht rückgängig gemacht werden.")
         }
     }
 
@@ -127,6 +149,17 @@ struct ContentView: View {
             set: { value in
                 if !value {
                     model.presentedError = nil
+                }
+            }
+        )
+    }
+
+    private var localDeleteDialogBinding: Binding<Bool> {
+        Binding(
+            get: { pendingLocalDeleteRecord != nil },
+            set: { value in
+                if !value {
+                    pendingLocalDeleteRecord = nil
                 }
             }
         )
@@ -216,7 +249,7 @@ private struct EmptyHistoryRow: View {
 
 private struct SidebarRecordRows: View {
     let records: [ShareRecord]
-    let deleteRecord: (UUID) -> Void
+    let requestDeleteRecord: (ShareRecord) -> Void
 
     var body: some View {
         ForEach(records) { record in
@@ -224,7 +257,7 @@ private struct SidebarRecordRows: View {
                 .tag(record.id)
                 .contextMenu {
                     Button("Eintrag löschen", role: .destructive) {
-                        deleteRecord(record.id)
+                        requestDeleteRecord(record)
                     }
                 }
         }
@@ -557,11 +590,11 @@ private struct RecordDetailView: View {
             }
         }
         .confirmationDialog(
-            "Secret wirklich manuell löschen?",
+            "Secret dauerhaft löschen?",
             isPresented: $isConfirmingRemoteDelete,
             titleVisibility: .visible
         ) {
-            Button("Secret löschen", role: .destructive) {
+            Button("Jetzt löschen", role: .destructive) {
                 Task {
                     let didDelete = await model.deleteSecretOnServer(recordID: record.id)
                     if didDelete {
@@ -572,7 +605,7 @@ private struct RecordDetailView: View {
 
             Button("Abbrechen", role: .cancel) {}
         } message: {
-            Text("Das Secret wird über die API mit dem Delete-Token sofort gelöscht.")
+            Text("Das Secret wird sofort über die API gelöscht und ist danach nicht mehr abrufbar.")
         }
         .fileExporter(
             isPresented: $isExportingMarkdown,

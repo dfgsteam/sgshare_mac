@@ -22,12 +22,23 @@ struct SecretDownloadView: View {
                             .help(splitLinkButtonHelpText)
                         }
 
-                        TextField("Secret-ID", text: secretIDBinding)
-                            .textFieldStyle(.roundedBorder)
-                        TextField("Share-Token", text: tokenBinding)
-                            .textFieldStyle(.roundedBorder)
-                        SecureField("Passwort optional", text: passwordBinding)
-                            .textFieldStyle(.roundedBorder)
+                        LabeledContent("Secret-ID") {
+                            TextField("Erforderlich", text: secretIDBinding)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        LabeledContent("Share-Token") {
+                            TextField("Erforderlich", text: tokenBinding)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        LabeledContent("Passwort") {
+                            SecureField("Optional", text: passwordBinding)
+                                .textFieldStyle(.roundedBorder)
+                        }
+
+                        validationRow(
+                            downloadDraftValidationMessage,
+                            isValid: model.downloadDraft.isReady
+                        )
                     }
                 }
 
@@ -141,6 +152,28 @@ struct SecretDownloadView: View {
             return "Secret-ID und Share-Token sind erforderlich."
         }
         return "Secret abrufen"
+    }
+
+    private var downloadDraftValidationMessage: String {
+        let missingSecretId = model.downloadDraft.trimmedSecretId.isEmpty
+        let missingToken = model.downloadDraft.trimmedToken.isEmpty
+
+        if !missingSecretId && !missingToken {
+            return "Pflichtfelder vollständig."
+        }
+        if missingSecretId && missingToken {
+            return "Secret-ID und Share-Token fehlen."
+        }
+        if missingSecretId {
+            return "Secret-ID fehlt."
+        }
+        return "Share-Token fehlt."
+    }
+
+    private func validationRow(_ text: String, isValid: Bool) -> some View {
+        Label(text, systemImage: isValid ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            .font(.caption)
+            .foregroundStyle(isValid ? .green : .red)
     }
 
     private func summaryRow(_ title: String, value: String) -> some View {

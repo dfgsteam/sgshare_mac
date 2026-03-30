@@ -16,27 +16,43 @@ struct ComposeShareView: View {
 
                 SectionCard("Inhalt", systemImage: "text.alignleft") {
                     VStack(alignment: .leading, spacing: 16) {
-                        TextField("Titel für den Verlauf", text: titleBinding)
-                            .textFieldStyle(.roundedBorder)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Titel")
+                                .font(.headline)
+
+                            TextField("Optional, für den Verlauf", text: titleBinding)
+                                .textFieldStyle(.roundedBorder)
+
+                            Text("Wenn leer, wird automatisch ein Titel aus Inhalt oder Dateiname erzeugt.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         editor
                     }
                 }
 
                 SectionCard("Optionen", systemImage: "slider.horizontal.3") {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .top, spacing: 12) {
+                        LabeledContent("Ablauf") {
                             Picker("Ablauf", selection: ttlBinding) {
                                 ForEach(TTLPreset.allCases) { preset in
                                     Text(preset.label).tag(preset)
                                 }
                             }
+                            .labelsHidden()
                             .pickerStyle(.menu)
                             .frame(maxWidth: 180, alignment: .leading)
+                        }
 
-                            SecureField("Passwort optional", text: passwordBinding)
+                        LabeledContent("Passwort") {
+                            SecureField("Optional", text: passwordBinding)
+                                .textFieldStyle(.roundedBorder)
                         }
 
                         Toggle("Nach erstem Abruf löschen", isOn: oneTimeBinding)
+                        Text(oneTimeStateHint)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
 
@@ -186,6 +202,7 @@ struct ComposeShareView: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(Color(nsColor: .separatorColor).opacity(0.4), lineWidth: 1)
                 )
+                .accessibilityLabel("Nachricht")
 
             Text(model.draft.trimmedContent.isEmpty ? "Optional. Du kannst auch nur Dateien teilen." : "\(model.draft.trimmedContent.count) Zeichen")
                 .font(.caption)
@@ -261,6 +278,13 @@ struct ComposeShareView: View {
             return "Füge Text oder mindestens eine Datei hinzu."
         }
         return "Nach dem Upload erscheint der Share-Link hier."
+    }
+
+    private var oneTimeStateHint: String {
+        if model.draft.oneTime {
+            return "Aktiv: Secret wird nach dem ersten erfolgreichen Abruf gelöscht."
+        }
+        return "Inaktiv: Secret bleibt bis zum Ablaufzeitpunkt abrufbar."
     }
 
     private var resetButtonHelpText: String {

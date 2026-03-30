@@ -17,8 +17,25 @@ struct SettingsView: View {
             }
 
             Section("API") {
-                SecureField("X-API-KEY", text: apiKeyBinding)
-                TextField("API Root URL", text: apiRootURLBinding)
+                LabeledContent("API-Key") {
+                    SecureField("Erforderlich", text: apiKeyBinding)
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                validationRow(
+                    trimmedAPIKey.isEmpty ? "API-Key fehlt." : "API-Key gesetzt.",
+                    isValid: !trimmedAPIKey.isEmpty
+                )
+
+                LabeledContent("API Root URL") {
+                    TextField("https://share.sgalinski.de/api", text: apiRootURLBinding)
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                validationRow(
+                    isAPIRootURLValid ? "API-URL ist gültig." : "API-URL ist ungültig.",
+                    isValid: isAPIRootURLValid
+                )
 
                 LabeledContent("Upload Endpoint") {
                     valueWithCopy(
@@ -52,6 +69,8 @@ struct SettingsView: View {
                         }
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(!canTestConnection)
+                    .help(connectionTestButtonHelpText)
                 }
 
                 if !model.connectionTestSummary.isEmpty {
@@ -63,7 +82,14 @@ struct SettingsView: View {
             }
 
             Section("Link-Rewrite") {
-                TextField("Public Base URL", text: publicBaseURLBinding)
+                LabeledContent("Public Base URL") {
+                    TextField("https://share.sgalinski.de", text: publicBaseURLBinding)
+                        .textFieldStyle(.roundedBorder)
+                }
+                validationRow(
+                    isPublicBaseURLValid ? "Public-URL ist gültig." : "Public-URL ist ungültig.",
+                    isValid: isPublicBaseURLValid
+                )
                 Text("Steuert nur angezeigte Share-Links für Custom Hosting. API-Requests bleiben unverändert.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -110,17 +136,17 @@ struct SettingsView: View {
         .padding(20)
         .frame(width: 720)
         .confirmationDialog(
-            "Verlauf wirklich löschen?",
+            "Verlauf dauerhaft löschen?",
             isPresented: $isConfirmingHistoryDelete,
             titleVisibility: .visible
         ) {
-            Button("Verlauf löschen", role: .destructive) {
+            Button("Jetzt löschen", role: .destructive) {
                 model.deleteLocalHistory()
             }
 
             Button("Abbrechen", role: .cancel) {}
         } message: {
-            Text("Diese Aktion entfernt history.csv, alle lokalen JSON-Dateien und die geladene History in der App.")
+            Text("Diese Aktion entfernt `history.csv`, alle lokalen JSON-Dateien und die geladene History in der App.")
         }
         .task {
             await model.load()
@@ -146,6 +172,41 @@ struct SettingsView: View {
             get: { model.publicBaseURLString },
             set: { model.updatePublicBaseURL($0) }
         )
+    }
+
+    private var trimmedAPIKey: String {
+        model.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isAPIRootURLValid: Bool {
+        model.apiRootURL != nil
+    }
+
+    private var isPublicBaseURLValid: Bool {
+        model.publicBaseURL != nil
+    }
+
+    private var canTestConnection: Bool {
+        !model.isTestingConnection && !trimmedAPIKey.isEmpty && isAPIRootURLValid
+    }
+
+    private var connectionTestButtonHelpText: String {
+        if model.isTestingConnection {
+            return "Verbindungstest läuft bereits."
+        }
+        if trimmedAPIKey.isEmpty {
+            return "Bitte zuerst einen API-Key eintragen."
+        }
+        if !isAPIRootURLValid {
+            return "Bitte eine gültige API Root URL eintragen."
+        }
+        return "Verbindung mit der API testen."
+    }
+
+    private func validationRow(_ text: String, isValid: Bool) -> some View {
+        Label(text, systemImage: isValid ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            .font(.caption)
+            .foregroundStyle(isValid ? .green : .red)
     }
 
     private func valueWithCopy(_ value: String, copyValue: String, help: String, monospaced: Bool = false) -> some View {
