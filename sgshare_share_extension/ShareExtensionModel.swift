@@ -150,11 +150,18 @@ private struct ShareExtensionExtractor {
         var fileURLs: [URL] = []
 
         for item in extensionItems {
+            let itemText = loadText(from: item)
+            if let itemText, !itemText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                textParts.append(itemText)
+            }
+
             for provider in item.attachments ?? [] {
                 if let url = try await loadFileURL(from: provider) {
                     fileURLs.append(url)
                     continue
                 }
+
+                guard itemText == nil else { continue }
 
                 if let text = try await loadText(from: provider), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     textParts.append(text)
@@ -162,48 +169,42 @@ private struct ShareExtensionExtractor {
             }
         }
 
+        let uniqueTextParts = Array(NSOrderedSet(array: textParts.compactMap(normalizeTextPart(_:)))) as? [String] ?? textParts
         let uniqueFiles = Array(NSOrderedSet(array: fileURLs)) as? [URL] ?? fileURLs
-        return ExtractedShareContent(text: textParts.joined(separator: "\n\n"), fileURLs: uniqueFiles)
+        return ExtractedShareContent(text: uniqueTextParts.joined(separator: "\n\n"), fileURLs: uniqueFiles)
+    }
+
+    private func loadText(from item: NSExtensionItem) -> String? {
+        if let attributedContentText = item.attributedContentText?.string,
+           let normalized = normalizeTextPart(attributedContentText) {
+            return normalized
+        }
+
+        if let attributedContentText = item.userInfo?[NSExtensionItemAttributedContentTextKey] as? NSAttributedString,
+           let normalized = normalizeTextPart(attributedContentText.string) {
+            return normalized
+        }
+
+        return nil
     }
 
     private func loadText(from provider: NSItemProvider) async throws -> String? {
-        if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-            return try await withCheckedThrowingContinuation { continuation in
-                provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, error in
+        let supportedTextTypes: [UTType] = [.url, .plainText, .utf8PlainText, .text]
+
+        for type in supportedTextTypes where provider.hasItemConformingToTypeIdentifier(type.identifier) {
+            let loadedText = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String?, Error>) in
+                provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { item, error in
                     if let error {
                         continuation.resume(throwing: error)
                         return
                     }
-                    if let text = item as? String {
-                        continuation.resume(returning: text)
-                        return
-                    }
-                    if let data = item as? Data, let text = String(data: data, encoding: .utf8) {
-                        continuation.resume(returning: text)
-                        return
-                    }
-                    continuation.resume(returning: nil)
+
+                    continuation.resume(returning: self.coerceText(from: item))
                 }
             }
-        }
 
-        if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-            return try await withCheckedThrowingContinuation { continuation in
-                provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                        return
-                    }
-                    if let url = item as? URL {
-                        continuation.resume(returning: url.absoluteString)
-                        return
-                    }
-                    if let string = item as? String {
-                        continuation.resume(returning: string)
-                        return
-                    }
-                    continuation.resume(returning: nil)
-                }
+            if let normalized = normalizeTextPart(loadedText) {
+                return normalized
             }
         }
 
@@ -211,30 +212,171 @@ private struct ShareExtensionExtractor {
     }
 
     private func loadFileURL(from provider: NSItemProvider) async throws -> URL? {
-        guard provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else {
-            return nil
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+           let sourceFileURL = try await loadSourceFileURL(from: provider) {
+            return try copyProviderFileToTemporaryLocation(from: sourceFileURL, suggestedName: provider.suggestedName)
         }
 
-        return try await withCheckedThrowingContinuation { continuation in
+        let supportedFileTypes: [UTType] = [.item, .content, .data, .fileURL]
+
+        for type in supportedFileTypes where provider.hasItemConformingToTypeIdentifier(type.identifier) {
+            if let representedFileURL = try await loadRepresentedFile(from: provider, type: type) {
+                return representedFileURL
+            }
+        }
+
+        return nil
+    }
+
+    private func loadSourceFileURL(from provider: NSItemProvider) async throws -> URL? {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL?, Error>) in
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
                 if let error {
                     continuation.resume(throwing: error)
                     return
                 }
 
-                if let url = item as? URL {
-                    continuation.resume(returning: url)
-                    return
-                }
-
-                if let data = item as? Data,
-                   let url = NSURL(absoluteURLWithDataRepresentation: data, relativeTo: nil) as URL? {
-                    continuation.resume(returning: url)
+                if let sourceURL = self.coerceURL(from: item) {
+                    continuation.resume(returning: sourceURL)
                     return
                 }
 
                 continuation.resume(returning: nil)
             }
         }
+    }
+
+    private func loadRepresentedFile(from provider: NSItemProvider, type: UTType) async throws -> URL? {
+        if type != .fileURL {
+            if let fileURL = try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<URL?, Error>) in
+                provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                        return
+                    }
+
+                    guard let url else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+
+                    do {
+                        continuation.resume(returning: try self.copyProviderFileToTemporaryLocation(from: url, suggestedName: provider.suggestedName))
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }) {
+                return fileURL
+            }
+        }
+
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL?, Error>) in
+            provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { item, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+
+                if let sourceURL = self.coerceURL(from: item) {
+                    do {
+                        continuation.resume(returning: try self.copyProviderFileToTemporaryLocation(from: sourceURL, suggestedName: provider.suggestedName))
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                    return
+                }
+
+                continuation.resume(returning: nil)
+            }
+        }
+    }
+
+    private func copyProviderFileToTemporaryLocation(from sourceURL: URL, suggestedName: String?) throws -> URL {
+        let fileManager = FileManager.default
+        let temporaryDirectory = try SharedConfig.pendingComposeDraftDirectory(fileManager: fileManager)
+            .appendingPathComponent("ImportedFiles", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fileManager.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+
+        let preferredName = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseFileName = preferredName?.isEmpty == false ? preferredName! : sourceURL.lastPathComponent
+        let destinationURL = temporaryDirectory.appendingPathComponent(
+            baseFileName.isEmpty ? UUID().uuidString : baseFileName,
+            isDirectory: false
+        )
+
+        if fileManager.fileExists(atPath: destinationURL.path()) {
+            try fileManager.removeItem(at: destinationURL)
+        }
+
+        let requiresScopedAccess = sourceURL.startAccessingSecurityScopedResource()
+        defer {
+            if requiresScopedAccess {
+                sourceURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        do {
+            try fileManager.copyItem(at: sourceURL, to: destinationURL)
+        } catch {
+            // Fallback for file reference URLs like file:///.file/id=... where copyItem may fail.
+            let data = try Data(contentsOf: sourceURL)
+            try data.write(to: destinationURL, options: .atomic)
+        }
+        return destinationURL
+    }
+
+    private func coerceURL(from item: NSSecureCoding?) -> URL? {
+        if let url = item as? URL {
+            return url.isFileURL ? url : nil
+        }
+
+        if let data = item as? Data {
+            if let url = NSURL(absoluteURLWithDataRepresentation: data, relativeTo: nil) as URL? {
+                return url.isFileURL ? url : nil
+            }
+            if let rawString = String(data: data, encoding: .utf8) {
+                let trimmed = rawString.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let url = URL(string: trimmed), url.isFileURL {
+                    return url
+                }
+            }
+        }
+
+        if let rawString = item as? String {
+            let trimmed = rawString.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let url = URL(string: trimmed), url.isFileURL {
+                return url
+            }
+        }
+
+        return nil
+    }
+
+    private func coerceText(from item: NSSecureCoding?) -> String? {
+        if let text = item as? String {
+            return text
+        }
+
+        if let attributedString = item as? NSAttributedString {
+            return attributedString.string
+        }
+
+        if let url = item as? URL {
+            return url.absoluteString
+        }
+
+        if let data = item as? Data {
+            return String(data: data, encoding: .utf8)
+        }
+
+        return nil
+    }
+
+    private func normalizeTextPart(_ text: String?) -> String? {
+        guard let text else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }

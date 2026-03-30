@@ -13,6 +13,16 @@ enum SharedConfig {
         UserDefaults(suiteName: appGroupIdentifier)
     }
 
+    static func pendingComposeDraftDirectory(fileManager: FileManager = .default) throws -> URL {
+        guard let containerURL = fileManager.containerURL(
+            forSecurityApplicationGroupIdentifier: appGroupIdentifier
+        ) else {
+            throw ShareClientError.validation("Der gemeinsame App-Container ist nicht verfügbar.")
+        }
+
+        return containerURL.appendingPathComponent("PendingComposeDraft", isDirectory: true)
+    }
+
     static func normalizedAPIRootURL(from string: String) -> URL? {
         guard let url = URL(string: string.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             return nil
@@ -235,27 +245,25 @@ struct ShareExtensionComposeOutboxStore {
     private func copyDraftFiles(from urls: [URL]) throws -> [URL] {
         guard !urls.isEmpty else { return [] }
 
-        let destinationDirectory = try pendingDraftDirectory()
-        if fileManager.fileExists(atPath: destinationDirectory.path()) {
-            try fileManager.removeItem(at: destinationDirectory)
-        }
+        let rootDirectory = try SharedConfig.pendingComposeDraftDirectory(fileManager: fileManager)
+        let destinationDirectory = rootDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fileManager.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
 
         return try urls.map { sourceURL in
+            if sourceURL.path().hasPrefix(rootDirectory.path() + "/") {
+                return sourceURL
+            }
+
             let destinationURL = uniqueDestinationURL(for: sourceURL, in: destinationDirectory)
+            let requiresScopedAccess = sourceURL.startAccessingSecurityScopedResource()
+            defer {
+                if requiresScopedAccess {
+                    sourceURL.stopAccessingSecurityScopedResource()
+                }
+            }
             try fileManager.copyItem(at: sourceURL, to: destinationURL)
             return destinationURL
         }
-    }
-
-    private func pendingDraftDirectory() throws -> URL {
-        guard let containerURL = fileManager.containerURL(
-            forSecurityApplicationGroupIdentifier: SharedConfig.appGroupIdentifier
-        ) else {
-            throw ShareClientError.validation("Der gemeinsame App-Container ist nicht verfügbar.")
-        }
-
-        return containerURL.appendingPathComponent("PendingComposeDraft", isDirectory: true)
     }
 
     private func uniqueDestinationURL(for sourceURL: URL, in directory: URL) -> URL {

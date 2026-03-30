@@ -76,7 +76,6 @@ struct ShareExtensionComposeInboxStore {
         draft.password = pendingDraft.password
         draft.selectedFiles = pendingDraft.selectedFilePaths
             .map { URL(fileURLWithPath: $0) }
-            .filter { fileManager.fileExists(atPath: $0.path()) }
         return draft
     }
 }
