@@ -1,25 +1,15 @@
+import AppKit
 import SwiftUI
 
 private enum AppChrome {
-    static let accentGradient = LinearGradient(
-        colors: [
-            Color.accentColor.opacity(0.18),
-            Color.cyan.opacity(0.10),
-            Color.clear
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
-
-    static let headerGradient = LinearGradient(
-        colors: [
-            Color.accentColor.opacity(0.22),
-            Color.blue.opacity(0.10),
-            Color.clear
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    static let headerFill = Color(nsColor: .controlAccentColor).opacity(0.10)
+    static let cardFill = Color(nsColor: .selectedContentBackgroundColor).opacity(0.10)
+    static let stripFill = Color(nsColor: .selectedContentBackgroundColor).opacity(0.12)
+    static let metricFill = Color(nsColor: .controlBackgroundColor)
+    static let cardBorder = Color(nsColor: .separatorColor).opacity(0.55)
+    static let metricBorder = Color(nsColor: .separatorColor).opacity(0.4)
+    static let metricTitle = Color(nsColor: .secondaryLabelColor)
+    static let chromeShadow = Color.black.opacity(0.06)
 }
 
 struct PageHeader: View {
@@ -30,6 +20,7 @@ struct PageHeader: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.largeTitle.weight(.semibold))
+                .foregroundStyle(.primary)
 
             Text(subtitle)
                 .font(.body)
@@ -41,12 +32,15 @@ struct PageHeader: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(AppChrome.headerGradient)
+                .fill(AppChrome.headerFill)
+                .allowsHitTesting(false)
         }
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                .stroke(AppChrome.cardBorder, lineWidth: 1)
+                .allowsHitTesting(false)
         )
+        .shadow(color: AppChrome.chromeShadow, radius: 16, y: 6)
     }
 }
 
@@ -74,13 +68,15 @@ struct SectionCard<Content: View>: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(AppChrome.accentGradient)
+                .fill(AppChrome.cardFill)
+                .allowsHitTesting(false)
         }
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.white.opacity(0.16), lineWidth: 1)
+                .stroke(AppChrome.cardBorder, lineWidth: 1)
+                .allowsHitTesting(false)
         )
-        .shadow(color: Color.black.opacity(0.05), radius: 10, y: 3)
+        .shadow(color: AppChrome.chromeShadow, radius: 10, y: 3)
     }
 }
 
@@ -100,17 +96,13 @@ struct MetricStrip<Content: View>: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.accentColor.opacity(0.12), Color.clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+                .fill(AppChrome.stripFill)
+                .allowsHitTesting(false)
         }
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Color.white.opacity(0.16), lineWidth: 1)
+                .allowsHitTesting(false)
         )
     }
 }
@@ -123,14 +115,19 @@ struct MetricItem: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AppChrome.metricTitle)
             Text(value)
                 .font(.headline)
                 .lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(AppChrome.metricFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(AppChrome.metricBorder, lineWidth: 1)
+                .allowsHitTesting(false)
+        )
     }
 }
 

@@ -108,40 +108,55 @@ struct sgshare_desktopApp: App {
             ContentView()
                 .environment(model)
                 .background(WindowActionInstaller())
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .toolbar(removing: .title)
                 .containerBackground(.regularMaterial, for: .window)
         }
         .defaultSize(width: 1180, height: 760)
+        .windowToolbarStyle(.unified(showsTitle: false))
 
         WindowGroup("Teilen", id: "composer") {
             ComposeShareView()
                 .environment(model)
                 .background(WindowActionInstaller())
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .toolbar(removing: .title)
                 .containerBackground(.thinMaterial, for: .window)
         }
         .defaultSize(width: 720, height: 760)
+        .windowToolbarStyle(.unified(showsTitle: false))
 
         WindowGroup("Download", id: "download") {
             SecretDownloadView()
                 .environment(model)
                 .background(WindowActionInstaller())
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .toolbar(removing: .title)
                 .containerBackground(.thinMaterial, for: .window)
         }
         .defaultSize(width: 560, height: 360)
+        .windowToolbarStyle(.unified(showsTitle: false))
 
         WindowGroup("Status", id: "status") {
             StatusOverviewView()
                 .environment(model)
                 .background(WindowActionInstaller())
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .toolbar(removing: .title)
                 .containerBackground(.regularMaterial, for: .window)
         }
         .defaultSize(width: 980, height: 700)
+        .windowToolbarStyle(.unified(showsTitle: false))
 
         Settings {
             SettingsView()
                 .environment(model)
                 .background(WindowActionInstaller())
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .toolbar(removing: .title)
                 .containerBackground(.thinMaterial, for: .window)
         }
+        .windowToolbarStyle(.unified(showsTitle: false))
 
         MenuBarExtra {
             MenuBarMenu()

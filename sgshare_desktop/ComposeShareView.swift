@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ComposeShareView: View {
     @Environment(ShareAppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @State private var isImportingFiles = false
     @State private var isDropTargeted = false
 
@@ -211,14 +212,18 @@ struct ComposeShareView: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(model.isUploading || !model.draft.hasPayload)
+                .help(resetButtonHelpText)
 
                 Button("Secret erstellen") {
-                    Task {
-                        await model.uploadDraft()
+                    Task { @MainActor in
+                        if await model.uploadDraft() {
+                            dismiss()
+                        }
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!model.canUploadDraft)
+                .help(createSecretButtonHelpText)
             }
 
             if !model.lastUploadSummary.isEmpty {
@@ -256,6 +261,29 @@ struct ComposeShareView: View {
             return "Füge Text oder mindestens eine Datei hinzu."
         }
         return "Nach dem Upload erscheint der Share-Link hier."
+    }
+
+    private var resetButtonHelpText: String {
+        if model.isUploading {
+            return "Während eines laufenden Uploads nicht möglich."
+        }
+        if !model.draft.hasPayload {
+            return "Es gibt aktuell nichts zum Zurücksetzen."
+        }
+        return "Entwurf zurücksetzen"
+    }
+
+    private var createSecretButtonHelpText: String {
+        if model.isUploading {
+            return "Upload läuft bereits."
+        }
+        if model.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "API-Key fehlt. Bitte in den Einstellungen hinterlegen."
+        }
+        if !model.draft.hasPayload {
+            return "Füge Text oder mindestens eine Datei hinzu."
+        }
+        return "Secret erstellen"
     }
 
     private var fileSummary: String {

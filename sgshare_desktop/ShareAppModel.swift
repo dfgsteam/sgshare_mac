@@ -275,7 +275,8 @@ final class ShareAppModel {
         }
     }
 
-    func uploadDraft() async {
+    @discardableResult
+    func uploadDraft() async -> Bool {
         do {
             guard let apiRootURL else {
                 throw ShareClientError.validation("Bitte eine gültige API-URL angeben.")
@@ -296,9 +297,11 @@ final class ShareAppModel {
             lastUploadSummary = routedShareURL(for: response).absoluteString
             draft = ShareDraft()
             await refreshRemoteHistory(secretId: response.id)
+            return true
         } catch {
             isUploading = false
             presentUserFacingError(error)
+            return false
         }
     }
 

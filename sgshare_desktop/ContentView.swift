@@ -158,21 +158,19 @@ private struct MainToolbar: ToolbarContent {
     let openSettings: () -> Void
 
     var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
+        ToolbarItem(placement: .primaryAction) {
             Button(action: openComposer) {
-                Image(systemName: "plus")
+                Image(systemName: "square.and.pencil")
             }
-            .help("Neues Secret")
-
-            Button(action: openDownloader) {
-                Image(systemName: "square.and.arrow.down")
-            }
-            .help("Secret abrufen")
+            .help("Neues Secret erstellen")
         }
 
-        ToolbarSpacer(.fixed)
-
         ToolbarItemGroup(placement: .automatic) {
+            Button(action: openDownloader) {
+                Image(systemName: "arrow.down.circle")
+            }
+            .help("Secret abrufen")
+
             Button {
                 Task {
                     await model.syncLocalHistoryWithServer()
@@ -181,13 +179,25 @@ private struct MainToolbar: ToolbarContent {
                 Image(systemName: "arrow.clockwise")
             }
             .disabled(model.apiKey.isEmpty || model.isLoadingHistory)
-            .help("History synchronisieren")
+            .help(syncButtonHelpText)
+        }
 
+        ToolbarItem(placement: .automatic) {
             Button(action: openSettings) {
                 Image(systemName: "gearshape")
             }
             .help("Einstellungen")
         }
+    }
+
+    private var syncButtonHelpText: String {
+        if model.isLoadingHistory {
+            return "Synchronisierung läuft bereits."
+        }
+        if model.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "API-Key fehlt. Bitte in den Einstellungen hinterlegen."
+        }
+        return "History synchronisieren"
     }
 }
 
@@ -404,6 +414,7 @@ private struct RecordDetailView: View {
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(record.status.isDeleted)
+                                .help(prepareDownloadButtonHelpText)
 
                                 ShareLink(
                                     item: shareMessage,
@@ -413,6 +424,7 @@ private struct RecordDetailView: View {
                                     Label("Teilen", systemImage: "square.and.arrow.up")
                                 }
                                 .disabled(record.status.isDeleted)
+                                .help(shareButtonHelpText)
 
                                 Button("Export") {
                                     exportMarkdown()
@@ -424,6 +436,7 @@ private struct RecordDetailView: View {
                                 }
                                 .buttonStyle(.bordered)
                                 .disabled(model.apiKey.isEmpty || model.isDeletingSecret || record.status.isDeleted || !canDeleteInCurrentSession)
+                                .help(deleteButtonHelpText)
 
                                 if model.isDeletingSecret {
                                     ProgressView()
@@ -466,6 +479,7 @@ private struct RecordDetailView: View {
                                 }
                                 .buttonStyle(.bordered)
                                 .disabled(model.apiKey.isEmpty || model.isLoadingHistory || record.status.isDeleted)
+                                .help(refreshHistoryButtonHelpText)
 
                                 if model.isLoadingHistory {
                                     ProgressView()
@@ -630,6 +644,53 @@ private struct RecordDetailView: View {
             return !deleteToken.isEmpty
         }
         return false
+    }
+
+    private var deletedRecordReason: String {
+        "Nicht verfügbar bei Status „\(record.status.label)“."
+    }
+
+    private var prepareDownloadButtonHelpText: String {
+        if record.status.isDeleted {
+            return deletedRecordReason
+        }
+        return "Download-Fenster mit Secret-ID und Share-Token öffnen."
+    }
+
+    private var shareButtonHelpText: String {
+        if record.status.isDeleted {
+            return deletedRecordReason
+        }
+        return "Secret-Link als Nachricht teilen."
+    }
+
+    private var deleteButtonHelpText: String {
+        if model.isDeletingSecret {
+            return "Löschvorgang läuft bereits."
+        }
+        if model.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "API-Key fehlt. Bitte in den Einstellungen hinterlegen."
+        }
+        if record.status.isDeleted {
+            return deletedRecordReason
+        }
+        if !canDeleteInCurrentSession {
+            return "Für dieses Secret ist lokal kein Delete-Token verfügbar."
+        }
+        return "Secret serverseitig mit Delete-Token löschen."
+    }
+
+    private var refreshHistoryButtonHelpText: String {
+        if model.isLoadingHistory {
+            return "History wird bereits geladen."
+        }
+        if model.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "API-Key fehlt. Bitte in den Einstellungen hinterlegen."
+        }
+        if record.status.isDeleted {
+            return deletedRecordReason
+        }
+        return "History für dieses Secret vom Server nachladen."
     }
 
     private var markdownExport: String {

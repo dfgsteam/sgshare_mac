@@ -19,6 +19,7 @@ struct SecretDownloadView: View {
                             }
                             .buttonStyle(.bordered)
                             .disabled(model.downloadDraft.trimmedShareLink.isEmpty)
+                            .help(splitLinkButtonHelpText)
                         }
 
                         TextField("Secret-ID", text: secretIDBinding)
@@ -57,6 +58,7 @@ struct SecretDownloadView: View {
                         }
                         .buttonStyle(.bordered)
                         .disabled(model.isDownloadingSecret && !model.downloadDraft.isReady)
+                        .help(clearDraftButtonHelpText)
 
                         Button("Abrufen") {
                             Task {
@@ -65,6 +67,7 @@ struct SecretDownloadView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(!model.canDownloadSecret)
+                        .help(downloadButtonHelpText)
                     }
 
                     if !model.lastDownloadSummary.isEmpty {
@@ -111,6 +114,33 @@ struct SecretDownloadView: View {
             return "Secret-ID und Share-Token eingeben, um den Abruf zu starten."
         }
         return "Beim Abruf wählst du im nächsten Schritt den Zielordner."
+    }
+
+    private var splitLinkButtonHelpText: String {
+        if model.downloadDraft.trimmedShareLink.isEmpty {
+            return "Füge zuerst einen Share-Link ein."
+        }
+        return "Liest Secret-ID und Token aus dem Link."
+    }
+
+    private var clearDraftButtonHelpText: String {
+        if model.isDownloadingSecret && !model.downloadDraft.isReady {
+            return "Während laufendem Abruf nur möglich, wenn Secret-ID und Token vorhanden sind."
+        }
+        return "Eingaben leeren"
+    }
+
+    private var downloadButtonHelpText: String {
+        if model.isDownloadingSecret {
+            return "Abruf läuft bereits."
+        }
+        if model.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "API-Key fehlt. Bitte in den Einstellungen hinterlegen."
+        }
+        if !model.downloadDraft.isReady {
+            return "Secret-ID und Share-Token sind erforderlich."
+        }
+        return "Secret abrufen"
     }
 
     private func summaryRow(_ title: String, value: String) -> some View {
