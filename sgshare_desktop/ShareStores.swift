@@ -5,7 +5,7 @@ struct ShareSettingsStore {
     private let defaults: UserDefaults
     private let keychain: KeychainStore
 
-    init(defaults: UserDefaults = .standard, keychain: KeychainStore = KeychainStore()) {
+    init(defaults: UserDefaults = ShareSettingsStore.defaultDefaults(), keychain: KeychainStore = KeychainStore()) {
         self.defaults = defaults
         self.keychain = keychain
     }
@@ -14,17 +14,22 @@ struct ShareSettingsStore {
         let migratedAPIKey = defaults.string(forKey: Keys.legacyAPIKey) ?? ""
         if keychain.read(Keys.apiKeyKeychain) == nil, !migratedAPIKey.isEmpty {
             keychain.save(migratedAPIKey, for: Keys.apiKeyKeychain)
-            defaults.removeObject(forKey: Keys.legacyAPIKey)
         }
 
-        return keychain.read(Keys.apiKeyKeychain) ?? ""
+        let currentValue = keychain.read(Keys.apiKeyKeychain) ?? migratedAPIKey
+        if !currentValue.isEmpty {
+            defaults.set(currentValue, forKey: Keys.legacyAPIKey)
+        }
+        return currentValue
     }
 
     func saveAPIKey(_ value: String) {
         if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             keychain.delete(Keys.apiKeyKeychain)
+            defaults.removeObject(forKey: Keys.legacyAPIKey)
         } else {
             keychain.save(value, for: Keys.apiKeyKeychain)
+            defaults.set(value, forKey: Keys.legacyAPIKey)
         }
     }
 
@@ -42,6 +47,17 @@ struct ShareSettingsStore {
 
     func savePublicBaseURLString(_ value: String) {
         defaults.set(value, forKey: Keys.publicBaseURL)
+    }
+
+    func loadGlobalShortcutsEnabled() -> Bool {
+        if defaults.object(forKey: Keys.globalShortcutsEnabled) == nil {
+            return true
+        }
+        return defaults.bool(forKey: Keys.globalShortcutsEnabled)
+    }
+
+    func saveGlobalShortcutsEnabled(_ value: Bool) {
+        defaults.set(value, forKey: Keys.globalShortcutsEnabled)
     }
 
     func normalizedURL(from string: String) -> URL? {
@@ -79,10 +95,15 @@ struct ShareSettingsStore {
     }
 
     private enum Keys {
-        static let legacyAPIKey = "share.apiKey"
-        static let apiKeyKeychain = "share.apiKey"
-        static let apiRootURL = "share.apiRootURL"
-        static let publicBaseURL = "share.publicBaseURL"
+        static let legacyAPIKey = SharedConfig.apiKeyKey
+        static let apiKeyKeychain = SharedConfig.apiKeyKey
+        static let apiRootURL = SharedConfig.apiRootURLKey
+        static let publicBaseURL = SharedConfig.publicBaseURLKey
+        static let globalShortcutsEnabled = SharedConfig.globalShortcutsEnabledKey
+    }
+
+    private static func defaultDefaults() -> UserDefaults {
+        SharedConfig.appGroupDefaults() ?? .standard
     }
 }
 

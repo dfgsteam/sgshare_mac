@@ -94,6 +94,7 @@ private enum ShareBranding {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.applicationIconImage = ShareBranding.appIconImage(size: 1024)
+        GlobalHotKeyManager.shared.start()
     }
 }
 
@@ -106,6 +107,7 @@ struct sgshare_desktopApp: App {
         WindowGroup {
             ContentView()
                 .environment(model)
+                .background(WindowActionInstaller())
                 .containerBackground(.regularMaterial, for: .window)
         }
         .defaultSize(width: 1180, height: 760)
@@ -113,6 +115,7 @@ struct sgshare_desktopApp: App {
         WindowGroup("Teilen", id: "composer") {
             ComposeShareView()
                 .environment(model)
+                .background(WindowActionInstaller())
                 .containerBackground(.thinMaterial, for: .window)
         }
         .defaultSize(width: 720, height: 760)
@@ -120,6 +123,7 @@ struct sgshare_desktopApp: App {
         WindowGroup("Download", id: "download") {
             SecretDownloadView()
                 .environment(model)
+                .background(WindowActionInstaller())
                 .containerBackground(.thinMaterial, for: .window)
         }
         .defaultSize(width: 560, height: 360)
@@ -127,6 +131,7 @@ struct sgshare_desktopApp: App {
         WindowGroup("Status", id: "status") {
             StatusOverviewView()
                 .environment(model)
+                .background(WindowActionInstaller())
                 .containerBackground(.regularMaterial, for: .window)
         }
         .defaultSize(width: 980, height: 700)
@@ -134,6 +139,7 @@ struct sgshare_desktopApp: App {
         Settings {
             SettingsView()
                 .environment(model)
+                .background(WindowActionInstaller())
                 .containerBackground(.thinMaterial, for: .window)
         }
 

@@ -64,12 +64,21 @@ struct ContentView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .task {
-            await model.load()
+            let shouldOpenComposer = await model.load()
 
             guard !didApplyInitialViewSelection else { return }
             didApplyInitialViewSelection = true
             showingStatusOverview = true
             model.selectedRecordID = nil
+
+            if shouldOpenComposer {
+                AppWindowRouter.shared.open(windowID: "composer")
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if model.importPendingComposeDraft() {
+                AppWindowRouter.shared.open(windowID: "composer")
+            }
         }
         .onChange(of: model.selectedRecordID) {
             if model.selectedRecordID != nil {

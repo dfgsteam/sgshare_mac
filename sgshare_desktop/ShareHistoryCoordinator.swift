@@ -34,6 +34,47 @@ struct ShareHistoryCoordinator {
         try persistRecords(records, routedShareURL: routedShareURL)
     }
 
+    func importExtensionSubmissions(
+        _ submissions: [ExtensionShareSubmission],
+        records: inout [ShareRecord],
+        selectedRecordID: inout UUID?,
+        routedShareURL: (SecretResponse) -> URL
+    ) throws -> Int {
+        guard !submissions.isEmpty else { return 0 }
+
+        var importedCount = 0
+
+        for submission in submissions.sorted(by: { $0.createdAt < $1.createdAt }) {
+            guard !records.contains(where: { $0.response.id == submission.response.id }) else {
+                continue
+            }
+
+            let record = ShareRecord(
+                id: UUID(),
+                title: submission.title,
+                content: submission.content,
+                ttl: submission.ttl,
+                oneTime: submission.oneTime,
+                passwordProtected: submission.password != nil,
+                password: submission.password,
+                fileNames: submission.fileNames,
+                createdAt: submission.createdAt,
+                response: submission.response,
+                auditHistory: []
+            )
+
+            records.insert(record, at: 0)
+            selectedRecordID = selectedRecordID ?? record.id
+            importedCount += 1
+        }
+
+        if importedCount > 0 {
+            try persistRecords(records, routedShareURL: routedShareURL)
+        }
+
+        return importedCount
+    }
+
     func cacheHistory(
         _ history: [AuditLogEntry],
         for secretId: String,

@@ -30,6 +30,8 @@ final class ShareAppModel {
     private let workflowService: ShareWorkflowService
     private let historyCoordinator: ShareHistoryCoordinator
     private let recordService: ShareRecordService
+    private let extensionInboxStore: ShareExtensionInboxStore
+    private let extensionComposeInboxStore: ShareExtensionComposeInboxStore
     private var hasLoaded = false
 
     init() {
@@ -40,6 +42,8 @@ final class ShareAppModel {
         let workflowService = ShareWorkflowService()
         let historyCoordinator = ShareHistoryCoordinator(historyStore: historyStore)
         let recordService = ShareRecordService()
+        let extensionInboxStore = ShareExtensionInboxStore()
+        let extensionComposeInboxStore = ShareExtensionComposeInboxStore()
 
         self.syncService = syncService
         self.fileService = fileService
@@ -48,6 +52,8 @@ final class ShareAppModel {
         self.workflowService = workflowService
         self.historyCoordinator = historyCoordinator
         self.recordService = recordService
+        self.extensionInboxStore = extensionInboxStore
+        self.extensionComposeInboxStore = extensionComposeInboxStore
         self.apiKey = settingsStore.loadAPIKey()
         self.apiRootURLString = settingsStore.loadAPIRootURLString()
         self.publicBaseURLString = settingsStore.loadPublicBaseURLString()
@@ -116,12 +122,27 @@ final class ShareAppModel {
         historyStore.csvURL.path()
     }
 
-    func load() async {
-        guard !hasLoaded else { return }
+    func load() async -> Bool {
+        guard !hasLoaded else { return false }
         hasLoaded = true
 
         records = historyStore.loadRecords()
         selectedRecordID = records.first?.id
+        let importedComposeDraft = importPendingComposeDraft()
+
+        do {
+            let importedCount = try historyCoordinator.importExtensionSubmissions(
+                extensionInboxStore.popAll(),
+                records: &records,
+                selectedRecordID: &selectedRecordID,
+                routedShareURL: routedShareURL(for:)
+            )
+            if importedCount > 0 {
+                lastUploadSummary = L10n.format("%d Share(s) aus der macOS-Teilen-Erweiterung importiert", importedCount)
+            }
+        } catch {
+            presentedError = error.localizedDescription
+        }
 
         do {
             try historyCoordinator.persistRecords(records, routedShareURL: routedShareURL(for:))
@@ -132,6 +153,8 @@ final class ShareAppModel {
         if !apiKey.isEmpty {
             await syncLocalHistoryWithServer()
         }
+
+        return importedComposeDraft
     }
 
     func updateAPIKey(_ key: String) {
@@ -286,6 +309,16 @@ final class ShareAppModel {
 
             await uploadDraft()
         }
+    }
+
+    @discardableResult
+    func importPendingComposeDraft() -> Bool {
+        guard let pendingDraft = extensionComposeInboxStore.popDraft() else {
+            return false
+        }
+
+        draft = pendingDraft
+        return true
     }
 
     func refreshRemoteHistory(secretId: String? = nil) async {
